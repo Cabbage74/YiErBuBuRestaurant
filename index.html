@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>浮岛小厨 · 海湾汤屋</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas
+      id="kitchen"
+      aria-label="海湾汤屋，使用方向键或 WASD 移动，空格操作"
+    ></canvas>
+    <div id="tags"></div>
+    <header>
+      <div id="orders"></div>
+      <div id="stats">
+        <div class="pill">
+          <img src="assets/icons/star.svg" alt="得分" /><b id="score">0</b>
+        </div>
+        <div class="pill" id="time">
+          <img src="assets/icons/clock-3.svg" alt="时间" /><b id="timer"
+            >03:00</b
+          >
+        </div>
+        <button id="sound" title="音效 (M)">
+          <img src="assets/icons/volume-2.svg" alt="音效" />
+        </button>
+        <button id="settings" title="角色设置" aria-haspopup="dialog">
+          <img src="assets/icons/settings.svg" alt="角色设置" />
+        </button>
+        <button id="help" title="玩法 (H)">
+          <img src="assets/icons/circle-help.svg" alt="玩法说明" />
+        </button>
+        <button id="pause" title="暂停 (Esc)">
+          <img src="assets/icons/pause.svg" alt="暂停" />
+        </button>
+      </div>
+    </header>
+    <div id="toast" aria-live="polite" hidden></div>
+    <footer>
+      <span><kbd>WASD</kbd> 移动</span><span><kbd>Shift</kbd> 加速</span>
+      <span id="action"><kbd>空格</kbd> <strong>互动</strong></span>
+      <span title="按 V 对比平视、抬头和自选角度"
+        ><kbd>V</kbd> <strong id="pose">20°</strong></span
+      >
+      <span id="guide">移动开始营业</span>
+    </footer>
+    <dialog id="preferences" aria-labelledby="settingsTitle">
+      <h2 id="settingsTitle">
+        <img src="assets/icons/settings.svg" alt="" />角色设置
+      </h2>
+      <canvas id="preview" aria-label="一二、厨师和布布的抬头角度预览"></canvas>
+      <div class="angle-title">
+        <label for="angle">抬头角度</label>
+        <output for="angle" id="degrees"></output>
+      </div>
+      <input
+        id="angle"
+        type="range"
+        min="0"
+        max="46"
+        step="1"
+        value="20"
+        autofocus
+      />
+      <div class="limits"><span>平视 0°</span><span>朝向镜头 46°</span></div>
+      <div class="buttons">
+        <button id="defaults">恢复默认</button>
+        <button id="done">完成</button>
+      </div>
+    </dialog>
+    <div id="modal" hidden>
+      <section role="dialog" aria-modal="true">
+        <div class="brand">
+          <img src="assets/icons/chef-hat.svg" alt="" /> 浮岛小厨 · 海湾汤屋
+        </div>
+        <h1></h1>
+        <div id="detail"></div>
+        <div class="buttons">
+          <button id="reset">重新开局</button
+          ><button id="resume">继续游戏</button>
+        </div>
+      </section>
+    </div>
+    <script src="assets/kitchen.js"></script>
+  </body>
+</html>
