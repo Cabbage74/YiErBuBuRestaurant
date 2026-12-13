@@ -28,6 +28,6 @@ npm test
 npm run build
 ```
 
-编辑 game/、index.html、style.css 后重新构建，刷新浏览器。index.html 使用本地 assets 文件夹，浮岛小厨.html 为可独立分享的打包版本。资源来源见 [角色与美术](docs/design/characters.md)。
+编辑 game/、index.html、style.css 后重新构建，刷新浏览器。index.html 使用本地 assets 文件夹，浮岛小厨.html 为可独立分享的打包版本。
 
-[Wiki](docs/index.md) · [当前进度](docs/progress.md) · [版本路线](docs/roadmap.md)
+第三方资源包括 [Three.js](assets/THREE-LICENSE.txt) 和 [Lucide 图标](assets/icons/LICENSE)，单文件版已包含两份许可。
