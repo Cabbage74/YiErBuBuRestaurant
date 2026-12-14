@@ -2,3 +2,6 @@
 node_modules/
 *.log
 /docs/
+/dist/
+/src-tauri/gen/
+/src-tauri/target/

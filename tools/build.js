@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
 const read = (p) => readFileSync(p, 'utf8')
 await build({
   entryPoints: ['game/main.js'],
@@ -33,4 +33,8 @@ for (const file of readdirSync('assets/icons').filter((f) =>
 }
 if (html.includes('assets/') || html.includes('href="style.css"'))
   throw Error('Standalone file still has external dependencies')
-writeFileSync('浮岛小厨.html', html + '\n<!--\n' + license + '\n-->\n')
+const standalone = html + '\n<!--\n' + license + '\n-->\n'
+writeFileSync('一二布布餐厅.html', standalone)
+// Keep the desktop bundle isolated from source files and the local Wiki.
+mkdirSync('dist', { recursive: true })
+writeFileSync('dist/index.html', standalone)
