@@ -1,12 +1,13 @@
 {
   "name": "yier-bubu-restaurant",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "build": "node tools/build.js",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
+    "postdesktop:build": "node tools/link-app.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

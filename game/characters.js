@@ -373,7 +373,11 @@ export function character(scene, type) {
     anchor.position.set(a.x, 0, a.z)
     yaw +=
       Math.atan2(Math.sin(a.a - yaw), Math.cos(a.a - yaw)) *
-      (a.moving && !chef ? 1 : Math.min(dt * 17, 1))
+      (a.dodge
+        ? 1 - Math.exp(-dt * 16)
+        : a.moving && !chef
+          ? 1
+          : Math.min(dt * 17, 1))
     body.rotation.y = head.rotation.y = yaw
     const stride = a.moving ? Math.sin(a.step) : 0
     expression?.(!!a.hand || (!a.cutting && (time + type * 1.1) % 6 < 3.5))

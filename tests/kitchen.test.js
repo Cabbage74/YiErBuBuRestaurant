@@ -87,9 +87,9 @@ test('chopping is timed, cannot be skipped, and gives the player the result once
 test('Yier needs time to chop too, and the board is reserved until completion', () => {
   const g = play()
   // The turn before walking changes arrival time. Check the chop itself.
-  for (let frame = 0; frame < 8 * 60 && !g.prep.cutting; frame++)
+  for (let frame = 0; frame < 8 * 60 && !g.yier.cutting; frame++)
     tick(g, 1 / 60)
-  assert.equal(g.prep.cutting, 1.6)
+  assert.equal(g.yier.cutting, 1.6)
   Object.assign(g.player, { x: -1.2, z: 1.51 })
   interact(g)
   assert.equal(g.player.hand, '')
@@ -99,7 +99,7 @@ test('Yier needs time to chop too, and the board is reserved until completion', 
 })
 test('Bubu faces the real displacement while patrolling, yielding and delivering', () => {
   const g = play()
-  const b = g.runner
+  const b = g.bubu
   let up = 0,
     down = 0,
     carried = 0,

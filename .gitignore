@@ -2,6 +2,6 @@
 node_modules/
 *.log
 /docs/
-/dist/
+/启动餐厅.app
 /src-tauri/gen/
 /src-tauri/target/

@@ -1,4 +1,5 @@
 import { newGame, nearest, tick, interact, action, names } from './logic.js'
+import { setupVoice } from './voice.js'
 import { setup } from './view.js'
 import { setupSettings } from './settings.js'
 const $ = (id) => document.getElementById(id)
@@ -6,6 +7,7 @@ const keys = new Set()
 const settings = setupSettings()
 $('settings').onclick = () => {
   keys.clear()
+  stopVoice()
   settings.open()
 }
 let g = newGame(),
@@ -15,6 +17,32 @@ let g = newGame(),
   modal = '',
   lastTicket = '',
   clock = 0
+function notify(text, duration = 3) {
+  $('toast').textContent = text
+  toastTime = duration
+}
+let captionTimer
+function caption(text, reply = '') {
+  const line = $('speech')
+  clearTimeout(captionTimer)
+  line.hidden = !text
+  line.firstElementChild.textContent = text
+  line.lastElementChild.textContent = reply
+  if (text)
+    captionTimer = setTimeout(
+      () => {
+        line.hidden = true
+      },
+      reply ? 4500 : 3400,
+    )
+}
+const stopVoice = setupVoice(
+  window.__TAURI__?.core,
+  $('voice'),
+  notify,
+  () => (!modal && !settings.active ? g : null),
+  caption,
+)
 function play(notes) {
   if (!sound || !audio) return
   notes.forEach((note, i) => {
@@ -55,10 +83,35 @@ function hint() {
   if (h.startsWith('c')) return names[h] + ' → 右侧空锅'
   if (h.startsWith('s')) return names[h] + ' → 上方出餐口'
   const pots = [g.stations.pot1, g.stations.pot2]
+  const busy = g.bears
+    .map((b) => {
+      if (b.hand.startsWith('s')) return b.name + '送' + names[b.hand]
+      const job = b.job
+      if (!job || job.auto) return ''
+      const task = {
+        prep: '切',
+        fetch: '拿',
+        hold: '拿着',
+        cook: '煮',
+        meal: '做',
+        deliver: '送',
+        discard: '丢弃',
+      }[job.type]
+      return b.name + task + (names[job.kind] || '')
+    })
+    .filter(Boolean)
+  if (busy.length) return busy.join(' · ')
   if (pots.some((p) => p.item && !p.timer)) return '右侧盛汤 → 上方出餐'
   if (pots.every((p) => p.item)) return '正在煮汤，稍等片刻'
-  if (g.stations.board1.item && !g.stations.board1.chef)
-    return '左砧板有' + names[g.stations.board1.item] + '，可以直接拿'
+  for (const s of [g.stations.board1, g.stations.board2]) {
+    if (s.item && !s.chef)
+      return (
+        (s.id === 'board1' ? '左' : '右') +
+        '砧板有' +
+        names[s.item] +
+        '，可以直接拿'
+      )
+  }
   return '左边拿菜 → 中间切菜 → 右边煮汤'
 }
 function celebrate() {
@@ -116,10 +169,7 @@ function hud(dt, s) {
         hint: [264],
       }[event],
     )
-    if (text) {
-      $('toast').textContent = text
-      toastTime = 1.62
-    }
+    if (text) notify(text, 1.62)
   }
   g.events.length = 0
   $('toast').hidden = toastTime <= 0
@@ -128,6 +178,7 @@ function panel(kind) {
   keys.clear()
   modal = kind
   $('modal').hidden = !kind
+  if (kind) stopVoice()
   if (!kind) {
     $('resume').blur()
     return
@@ -139,7 +190,10 @@ function panel(kind) {
   }[kind]
   $('detail').innerHTML =
     kind === 'help'
-      ? '<p>用 WASD 或方向键移动，按住 Shift 加速。靠近亮起的工作台，按一次空格操作。点击齿轮调整抬头角度，V 键快速对比。</p><p>① 左边拿番茄或蘑菇，在中间空砧板按一次空格，切菜 1.6 秒后自动拿起。<br>② 右侧下锅，5 秒后空手盛汤。<br>③ 送到上方条纹棚。每碗 100 分，新订单前 36 秒额外加 20 分。</p><p>一二在左砧板备菜，布布会帮忙送走放了 6 秒的熟汤。拿错了可以去右下角丢弃。</p>'
+      ? '<p>用 WASD 或方向键移动，按住 Shift 加速。靠近亮起的工作台，按一次空格操作。点击齿轮调整抬头角度，V 键快速对比。</p><p>① 左边拿番茄或蘑菇，在中间空砧板按一次空格，切菜 1.6 秒后自动拿起。<br>② 右侧下锅，5 秒后空手盛汤。<br>③ 送到上方条纹棚。每碗 100 分，新订单前 36 秒额外加 20 分。</p><p>一二和布布都能取菜、切菜、煮汤和送餐。熟汤放了 6 秒，空闲队友会帮忙送。拿错了可以去右下角丢弃。</p>' +
+        ($('voice').hidden
+          ? ''
+          : '<p><strong>语音指挥</strong>　点「开启语音」，等到「正在听」。试试「布布，切蘑菇」「一二，煮番茄汤」「一二，送上面那锅」。说「布布，做碗蘑菇汤」会一直做到送餐。仅本机识别，暂停、切走或设置时关麦。</p>')
       : kind === 'pause'
         ? '已交付 ' + g.served + ' 碗汤 · ' + g.score + ' 分'
         : '本局送出 ' + g.served + ' 碗汤，收获 ' + g.score + ' 分！'
@@ -214,8 +268,10 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code))
 window.addEventListener('blur', () => {
   keys.clear()
+  stopVoice()
   if (g.mode === 'play' && !modal && !settings.active) panel('pause')
 })
+window.addEventListener('pagehide', stopVoice)
 const pressed = (a, b) => +(keys.has(a) || keys.has(b))
 const draw = setup()
 let last = performance.now()

@@ -1,3 +1,4 @@
+import { approach, yieldToPlayer, gap, sidestep } from './delivery.js'
 // The floor is x/z. Each station is also the single source for rendering and prompts.
 export const chopSeconds = 1.6
 export const names = {
@@ -28,6 +29,18 @@ export function newGame() {
     moving: false,
     cutting: 0,
   })
+  const bear = (id, name, x) => ({
+    ...actor(x, 0.79),
+    id,
+    name,
+    job: null,
+    paused: false,
+    wait: 0,
+    patrolZ: -1.86,
+    patrolWait: 1.2,
+  })
+  const yier = bear('yier', '一二', -4.76),
+    bubu = bear('bubu', '布布', 4.78)
   return {
     mode: 'ready',
     left: 180,
@@ -36,8 +49,9 @@ export function newGame() {
     orders: ['t', 'm'],
     age: [0, 0],
     player: actor(0, 3.46),
-    prep: actor(-4.76, 0.79),
-    runner: actor(4.78, 0.79),
+    yier,
+    bubu,
+    bears: [yier, bubu],
     stations: Object.fromEntries(
       kitchen.map((s) => [
         s.id,
@@ -45,10 +59,8 @@ export function newGame() {
       ]),
     ),
     events: [],
-    wait: 1.8,
-    runnerWait: 0,
-    patrolZ: -1.86,
-    patrolWait: 1.2,
+    lastBear: null,
+    lastHold: null,
   }
 }
 const dist = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
@@ -71,7 +83,8 @@ export function nearest(g) {
 export function action(g, s) {
   const h = g.player.hand
   if (!s) return ''
-  if (s.chef) return s.chef === 'prep' ? '一二正在切菜' : '切菜中…'
+  if (s.chef)
+    return s.chef === 'player' ? '切菜中…' : g[s.chef].name + '正在切菜'
   if (s.id === 'bin') return h ? '丢弃' + names[h] : '回收桶'
   if (s.id === 'hatch')
     return h.startsWith('s') ? '送出' + names[h] : '请先端来热汤'
@@ -102,15 +115,71 @@ function serve(g, a) {
   a.hand = ''
   g.events.push([
     'serve',
-    (a === g.runner ? '布布送餐' : '出餐成功') + '  +' + points,
+    (a === g.player ? '出餐成功' : a.name + '送餐') + '  +' + points,
   ])
   return true
 }
 function cook(s, h) {
+  s.batch = (s.batch ?? 0) + 1
+  s.keep = false
   s.item = 's' + h[1]
   s.timer = 5
   s.readyAge = 0
 }
+export function owner(g, id) {
+  return g.bears.find((b) => b.job?.board === id || b.job?.pot === id)
+}
+
+export function closestBear(g, s) {
+  const cost = (b) =>
+    (b.paused ? 50 : 0) +
+    (b.hand.startsWith('s') ? 100 : 0) +
+    (b.job ? (b.job.auto ? 8 : 30) : 0) +
+    dist(b, s)
+  return g.bears.reduce((a, b) => (cost(a) <= cost(b) ? a : b))
+}
+
+// Only take back a raw ingredient from our own unfinished chop. Never
+// delete a carried item or steal a player's work when replacing a job.
+export function setJob(g, b, job) {
+  if (
+    b.cutting &&
+    (!job ||
+      job.kind !== b.job.kind ||
+      !['prep', 'cook', 'meal'].includes(job.type))
+  ) {
+    const board = Object.values(g.stations).find((s) => s.chef === b.id)
+    b.hand = board.item
+    board.item = ''
+    board.chef = null
+    board.timer = b.cutting = 0
+  }
+  if (b.cutting) job.board = b.job.board
+  if (b.job?.pot && b.job.pot !== job?.pot && !b.job.auto) {
+    const pot = g.stations[b.job.pot]
+    if (pot.item) pot.keep = true
+  }
+  b.trip = null
+  b.yieldTime = 0
+  b.job = job
+  b.wait = 0
+  b.paused = false
+  if (job && !job.auto) g.lastBear = b.id
+}
+
+function collect(g, s, actor) {
+  const assigned = owner(g, s.id)
+  actor.hand = s.item
+  s.item = ''
+  s.keep = false
+  if (assigned) setJob(g, assigned, null)
+  if (actor === g.player)
+    g.events.push([
+      'pick',
+      assigned ? '你来送，' + assigned.name + '去忙别的啦' : '',
+    ])
+}
+
 function startChop(g, s, chef) {
   const a = g[chef]
   a.moving = false
@@ -132,8 +201,15 @@ function advanceChop(g, s, dt) {
       s.item = ''
       g.events.push(['cut', names[ready] + '切好了'])
     } else {
-      s.item = ready
-      g.wait = 0.4
+      a.job.board = null
+      if (a.job.type === 'prep') {
+        s.item = ready
+        a.job = null
+      } else {
+        a.hand = ready
+        s.item = ''
+      }
+      a.wait = 0.3
     }
     s.chef = null
   } else if (
@@ -170,11 +246,13 @@ export function interact(g) {
     p.hand = s.item
     s.item = ''
   } else if (s.id.startsWith('pot') && !s.item && h.startsWith('c')) {
+    const reserved = owner(g, s.id)
+    if (reserved) reserved.job.pot = null
     cook(s, h)
     p.hand = ''
   } else if (s.id.startsWith('pot') && s.item && !s.timer && !h) {
-    p.hand = s.item
-    s.item = ''
+    collect(g, s, p)
+    return
   } else {
     g.events.push(['hint', action(g, s)])
     return
@@ -194,8 +272,8 @@ function move(a, x, z, dt, speed) {
   if (Math.abs(nx) >= 2.87 || Math.abs(a.z) >= 1.14) a.x = nx
   if (Math.abs(nz) >= 1.14 || Math.abs(a.x) >= 2.87) a.z = nz
 }
-function go(a, x, z, dt) {
-  if (Math.hypot(a.x - x, a.z - z) < 0.06) return true
+function go(a, x, z, dt, tolerance = 0.06) {
+  if (Math.hypot(a.x - x, a.z - z) < tolerance) return true
   // Turn in place before setting off, including when reversing the patrol.
   const diff = Math.atan2(x - a.x, z - a.z) - a.a
   const angle = Math.atan2(Math.sin(diff), Math.cos(diff))
@@ -204,86 +282,199 @@ function go(a, x, z, dt) {
     return false
   }
   move(a, x - a.x, z - a.z, dt, 2.25)
-  return Math.hypot(a.x - x, a.z - z) < 0.06
+  return Math.hypot(a.x - x, a.z - z) < tolerance
 }
-// Teammates yield their space. Keep each bear on its side of the island.
-function yieldSpace(a, p, side) {
-  const d = dist(a, p)
-  if (d >= 1.4) return
-  let dx = (a.x - p.x) / (d || 1),
-    dz = (a.z - p.z) / (d || 1)
-  const minX = side < 0 ? -6.75 : a.z < -1.15 ? 0.32 : 2.88
-  const maxX = side < 0 ? -2.88 : 6.75
-  const x = Math.max(minX, Math.min(maxX, p.x + dx * 1.4))
-  const room = Math.sqrt(Math.max(0, 1.4 ** 2 - (x - p.x) ** 2))
-  const z = p.z + room * (dz < 0 ? -1 : 1)
-  if (side > 0 && x < 2.88 && z > -1.15) return
-  a.z = clamp(z, 4.15)
-  a.x = x
+const boards = ['board1', 'board2']
+const pots = ['pot1', 'pot2']
+const free = (b) => !b.paused && !b.job && !b.hand && !b.cutting
+
+// Offer shared work to the nearest available teammate. Give the player
+// first pick of prepared food and leave the second board free by default.
+function volunteer(g, s, job) {
+  const available = g.bears.filter(free).sort((a, b) => dist(a, s) - dist(b, s))
+  if (available.length) setJob(g, available[0], { ...job, auto: true })
 }
-function teammates(g, dt) {
-  const b = g.prep,
-    r = g.runner,
-    { t, m, board1, pot1, pot2 } = g.stations
-  b.moving = r.moving = false
-  // Yier prepares a missing ingredient, leaving the second board free for the player.
-  if (b.cutting) b.a = Math.PI / 2
-  else if (g.wait > 0) g.wait -= dt
-  else if (board1.item) {
-    if (go(b, -4.72, -0.1, dt)) b.a = 0
-  } else if (b.hand) {
-    if (go(b, -2.93, 0, dt)) {
-      b.a = Math.PI / 2
-      startChop(g, board1, 'prep')
-    }
-  } else {
-    const wanted = g.orders.find(
-      (k) =>
-        ![
-          g.player.hand,
-          r.hand,
-          pot1.item,
-          pot2.item,
-          g.stations.board2.item,
-        ].some((i) => i.endsWith(k)),
-    )
-    if (wanted) {
-      if (go(b, -6.56, wanted === 't' ? t.z : m.z, dt)) {
-        b.hand = wanted
-        b.a = -Math.PI / 2
-        g.wait = 0.65
-      }
-    } else if (go(b, -4.62, -0.3, dt)) b.a = 0
+function schedule(g) {
+  for (const id of pots) {
+    const s = g.stations[id]
+    if (s.item && !s.keep && !s.timer && s.readyAge > 6 && !owner(g, id))
+      volunteer(g, s, { type: 'deliver', pot: id, kind: s.item[1] })
   }
-  // Give the player time to collect soup first. Cross only behind the island.
-  const pot = [pot1, pot2].find((s) => s.item && !s.timer && s.readyAge > 6)
-  if (r.hand) {
-    if (r.z > -3.12) go(r, 4, -3.21, dt)
-    else if (go(r, 0.6, -4.05, dt)) {
-      serve(g, r)
-      g.runnerWait = 1
-    }
-  } else if (g.runnerWait > 0) {
-    g.runnerWait -= dt
-    r.a = 0
-  } else if (r.x < 3.4) {
-    go(r, 3.56, -3.21, dt)
-  } else if (pot) {
-    if (go(r, 6.56, pot.z, dt)) {
-      r.hand = pot.item
-      pot.item = ''
-    }
+  if (g.left > 178.2) return
+  const board = g.stations.board1
+  if (
+    boards.some((id) => g.stations[id].item || owner(g, id)) ||
+    g.bears.some(
+      (b) => b.job && ['prep', 'meal', 'cook', 'fetch'].includes(b.job.type),
+    )
+  )
+    return
+  const used = [
+    g.player.hand,
+    ...g.bears.map((b) => b.hand),
+    ...pots.map((id) => g.stations[id].item),
+  ]
+  const kind = g.orders.find((k) => !used.some((i) => i.endsWith(k)))
+  if (kind && !g.bears.some((b) => b.paused && b.stoppedPrep === kind))
+    volunteer(g, g.stations[kind], { type: 'prep', kind, board: board.id })
+}
+function patrol(g, b, dt) {
+  const side = b.x < 0 ? -1 : 1
+  const other = g.bears.find((a) => a !== b)
+  if ((other.job || other.hand) && dist(b, other) < 2.6) return
+  const { x, z } = b
+  if (Math.abs(b.x) < 2.88) {
+    go(b, side * 3.6, Math.sign(b.z) * 2.8, dt)
+  } else if (b.patrolWait > 0) {
+    b.patrolWait -= dt
+    b.a = 0
   } else {
-    const busy = [pot1, pot2].find((s) => s.item)
-    if (busy) {
-      if (go(r, 4.73, busy.z, dt)) r.a = Math.PI / 2
-    } else if (g.patrolWait > 0) {
-      g.patrolWait -= dt
-      r.a = 0
-    } else if (go(r, 4.73, g.patrolZ, dt)) {
-      g.patrolZ = -g.patrolZ
-      g.patrolWait = 1.65
+    if (go(b, side * 4.73, b.patrolZ, dt)) {
+      b.patrolZ = -b.patrolZ
+      b.patrolWait = 1.65
     }
+  }
+  if (dist(b, g.player) < gap || dist(b, other) < 1.4) {
+    b.x = x
+    b.z = z
+  }
+}
+
+function work(g, b, dt) {
+  const job = b.job,
+    h = b.hand
+  const visit = (s) => approach(g, b, s, dt, go)
+  if (b.cutting) return
+  if (b.wait > 0) {
+    b.wait -= dt
+    return
+  }
+  if (job?.type === 'discard') {
+    if (!h || visit(g.stations.bin)) {
+      b.hand = ''
+      b.job = null
+    }
+    return
+  }
+  if (h.startsWith('s')) {
+    if (visit(g.stations.hatch) && serve(g, b)) b.wait = 1
+    return
+  }
+  if (job?.type === 'hold') return
+  // A change of plan can leave raw or chopped food in hand.
+  if (
+    h &&
+    (!job ||
+      job.type === 'deliver' ||
+      job.kind !== h.at(-1) ||
+      (h.length === 2 && ['prep', 'fetch'].includes(job.type)))
+  ) {
+    if (h.length === 1) {
+      if (visit(g.stations[h])) b.hand = ''
+    } else {
+      const board = boards
+        .map((id) => g.stations[id])
+        .find((s) => !s.item && !owner(g, s.id))
+      if (board && visit(board)) {
+        board.item = h
+        b.hand = ''
+      }
+    }
+    return
+  }
+  if (!job) {
+    if (!b.paused) patrol(g, b, dt)
+    return
+  }
+  const { kind, type } = job
+  if (type === 'deliver' || job.boiling) {
+    const pot = g.stations[job.pot]
+    if (!pot.item) {
+      b.job = null
+      return
+    }
+    if (type === 'cook' && !pot.timer) {
+      g.events.push(['hint', b.name + '煮好了' + names[pot.item]])
+      b.job = null
+    } else if (visit(pot) && !pot.timer) collect(g, pot, b)
+    return
+  }
+  if (type === 'fetch') {
+    if (h || visit(g.stations[kind])) {
+      b.hand = kind
+      job.type = 'hold'
+    }
+    return
+  }
+  if (h.startsWith('c')) {
+    let pot = g.stations[job.pot]
+    if (pot?.item) {
+      job.pot = null
+      pot = null
+    }
+    if (!pot) {
+      pot = pots
+        .map((id) => g.stations[id])
+        .filter((s) => !s.item && !owner(g, s.id))
+        .sort((a, c) => dist(a, b) - dist(c, b))[0]
+      if (!pot) return
+      job.pot = pot.id
+    }
+    if (visit(pot)) {
+      cook(pot, h)
+      b.hand = ''
+      job.boiling = true
+      job.board = null
+    }
+    return
+  }
+  // A cooking request can use a portion already on either board.
+  let board = g.stations[job.board]
+  if (board?.item && (type === 'prep' || board.item !== 'c' + kind || h)) {
+    board = null
+    job.board = null
+  }
+  if (!board) {
+    const available = boards
+      .map((id) => g.stations[id])
+      .filter((s) => !owner(g, s.id))
+    if (type !== 'prep' && !h)
+      board = available.find((s) => s.item === 'c' + kind)
+    board ??= available.find((s) => !s.item)
+    if (!board) return
+    job.board = board.id
+  }
+  if (board.item) {
+    if (visit(board)) {
+      b.hand = board.item
+      board.item = ''
+      job.board = null
+    }
+  } else if (!h) {
+    if (visit(g.stations[kind])) {
+      b.hand = kind
+      b.wait = 0.35
+    }
+  } else if (visit(board)) startChop(g, board, b.id)
+}
+function teammates(g, dt, start) {
+  schedule(g)
+  for (const b of g.bears) {
+    const before = { x: b.x, z: b.z, a: b.a, step: b.step }
+    b.moving = false
+    if (
+      !b.cutting &&
+      !sidestep(
+        b,
+        start,
+        (g.player.x - start.x) / dt,
+        (g.player.z - start.z) / dt,
+        dt,
+      )
+    )
+      work(g, b, dt)
+    if (!b.cutting) yieldToPlayer(b, before, g.player, start, dt)
+    finishStep(b, before)
   }
 }
 // Avoidance can change the direction or cancel a step. Use the final
@@ -301,27 +492,32 @@ function finishStep(a, from) {
   }
 }
 export function tick(g, dt, x = 0, z = 0, dash = false) {
-  if (g.mode !== 'play') return
+  if (g.mode !== 'play' || dt <= 0) return
   g.left = Math.max(0, g.left - dt)
   if (!g.left) {
     g.mode = 'over'
     return
   }
+  const playerStart = { x: g.player.x, z: g.player.z }
   const n = Math.hypot(x, z) || 1
   if (!g.player.cutting) move(g.player, x / n, z / n, dt, dash ? 7.5 : 4.65)
-  for (const s of [g.stations.board1, g.stations.board2]) advanceChop(g, s, dt)
+  for (const s of [g.stations.board1, g.stations.board2]) {
+    advanceChop(g, s, dt)
+  }
   for (const s of [g.stations.pot1, g.stations.pot2]) {
     if (s.timer > 0) {
       s.timer = Math.max(0, s.timer - dt)
-      if (!s.timer) g.events.push(['ding', '汤好了！空手去盛汤'])
+      if (!s.timer) {
+        const bear = owner(g, s.id)
+        g.events.push([
+          'ding',
+          bear && bear.job.type !== 'cook'
+            ? '汤好了，' + bear.name + '来送！'
+            : '汤好了！空手去盛汤',
+        ])
+      }
     } else if (s.item) s.readyAge += dt
   }
   g.age = g.age.map((a) => a + dt)
-  const beforePrep = { ...g.prep },
-    beforeRunner = { ...g.runner }
-  teammates(g, dt)
-  if (!g.prep.cutting) yieldSpace(g.prep, g.player, -1)
-  yieldSpace(g.runner, g.player, 1)
-  finishStep(g.prep, beforePrep)
-  finishStep(g.runner, beforeRunner)
+  teammates(g, dt, playerStart)
 }

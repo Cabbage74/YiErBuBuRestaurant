@@ -2,7 +2,7 @@ import * as T from 'three'
 import { character } from './characters.js'
 import { island, sea } from './island.js'
 import { cyl, group, food, pack, ball, ring, box } from './shapes.js'
-import { kitchen, chopSeconds } from './logic.js'
+import { kitchen, chopSeconds, owner, names } from './logic.js'
 export function setup() {
   const renderer = new T.WebGLRenderer({
     canvas: document.getElementById('kitchen'),
@@ -140,10 +140,10 @@ export function setup() {
   return function draw(g, t, dt, target, tilt) {
     const p = g.player
     actors[0](p, t, dt, tilt)
-    actors[1](g.prep, t, dt, tilt)
-    actors[2](g.runner, t, dt, tilt)
+    actors[1](g.yier, t, dt, tilt)
+    actors[2](g.bubu, t, dt, tilt)
     mark.position.set(p.x, 0, p.z)
-    ;[p, g.prep, g.runner].forEach((a, i) =>
+    ;[p, g.yier, g.bubu].forEach((a, i) =>
       shadows[i].position.set(a.x, 0.018, a.z),
     )
     locate(pointer, p.x, 2.94 + 0.6 * tilt + Math.sin(t * 4) * 0.066, p.z)
@@ -168,13 +168,18 @@ export function setup() {
         )
         f.blade.rotation.set(0, s.chef ? 0.16 : -0.34, s.chef ? -1.53 : 0)
       }
-      const text = s.timer
-        ? Math.ceil(s.timer) + ' 秒'
-        : s.item
-          ? s.id.startsWith('pot')
-            ? '盛汤'
-            : '取菜'
-          : s.title
+      const bear = owner(g, s.id)
+      const time = s.timer ? Math.ceil(s.timer) + ' 秒' : ''
+      let text =
+        time || (s.item ? (s.id.startsWith('pot') ? '盛汤' : '取菜') : s.title)
+      if (s.keep && s.item) text = '留给你'
+      else if (bear) {
+        const job = bear.job
+        if (f.blade)
+          text = bear.name + (s.item ? '取菜' : '切' + names[job.kind])
+        else text = bear.name + (job.type === 'cook' || !s.item ? '煮' : '送')
+      }
+      if (time && time !== text) text += ' · ' + time
       if (f.tag.textContent !== text) f.tag.textContent = text
       f.tag.classList.toggle('active', target === s)
       f.tag.classList.toggle('done', !!s.item && !s.timer)

@@ -126,6 +126,24 @@ button:active {
 button img {
   width: 1.42em;
 }
+#voice {
+  width: 7.7em;
+  background: #d6f7ed;
+}
+#voice svg {
+  width: 1.35em;
+}
+#voice[aria-pressed='true'] {
+  background: #086f63;
+  color: white;
+}
+#voice[aria-pressed='true']::after {
+  content: '';
+  width: 0.55em;
+  height: 0.55em;
+  background: #ffdb40;
+  border-radius: 50%;
+}
 #time {
   background: #ffcf58;
 }
@@ -218,7 +236,7 @@ kbd {
 }
 #toast {
   left: 50%;
-  top: 12%;
+  top: 13%;
   background: #4c2f20;
   z-index: 7;
   font-size: 1.12em;
@@ -404,4 +422,33 @@ h1 {
 #done {
   background: #ffcc52;
   min-width: 7em;
+}
+#speech {
+  position: fixed;
+  z-index: 6;
+  bottom: calc(4.75em + 2vh);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.45em 0.95em;
+  background: #40291ef2;
+  color: var(--milk);
+  border: 2px solid var(--milk);
+  border-radius: 1.3em;
+  max-width: 90vw;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#speech span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#speech strong {
+  color: #91f5d6;
+}
+#speech[hidden],
+#speech strong:empty {
+  display: none;
 }
