@@ -4,24 +4,114 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>一二布布餐厅 · 海湾汤屋</title>
+    <link rel="icon" type="image/svg+xml" href="assets/icons/soup-house.svg" />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body class="home">
     <canvas
       id="kitchen"
       aria-label="一二布布餐厅 · 海湾汤屋，使用方向键或 WASD 移动，空格操作"
     ></canvas>
     <div id="tags"></div>
+    <main id="welcome">
+      <div id="logotype">
+        <h1 aria-label="一二布布餐厅">
+          <span>一</span><span>二</span><span>布</span><span>布</span
+          ><span>餐</span><span>厅</span>
+          <svg class="garnish" viewBox="0 0 85 83" aria-hidden="true">
+            <g stroke="#6d3523" stroke-linejoin="round" stroke-width="5">
+              <path
+                d="M30 29Q5 19 7 1Q29 1 30 29M35 26Q32 5 58 7Q57 25 35 26"
+                fill="#77a843"
+              />
+              <path
+                d="M35 26Q53 53 60 45M35 26Q30 50 23 48"
+                fill="none"
+                stroke-linecap="round"
+              />
+              <circle cx="23" cy="58" r="17" fill="#ff6542" />
+              <circle cx="60" cy="51" r="17" fill="#f14c31" />
+            </g>
+            <g fill="#fff3bc">
+              <circle cx="17" cy="52" r="4" />
+              <circle cx="54" cy="44" r="4" />
+            </g>
+          </svg>
+        </h1>
+        <div class="emblem"><i></i><span>海 湾 汤 屋</span><i></i></div>
+      </div>
+      <p id="tagline"></p>
+      <button id="start">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M5 4Q5 1 8 2L22 10Q25 12 22 14L8 22Q5 23 5 20Z"
+            fill="currentColor"
+          /></svg
+        ><strong>开始营业</strong>
+      </button>
+      <div class="side-actions">
+        <button id="voyage">
+          <svg
+            viewBox="0 0 36 32"
+            aria-hidden="true"
+            fill="#a3d6bd"
+            stroke="#613a26"
+            stroke-linejoin="round"
+            stroke-width="2.4"
+          >
+            <path d="M2 7L13 3 23 7 34 3V25L23 29 13 25 2 29Z" />
+            <path fill="#fff0bb" d="M13 3L23 7V29L13 25Z" />
+            <path d="M17 17C2-2 32-1 17 17Z" fill="#fa5e44" />
+            <circle cx="17" cy="8.5" r="2" fill="white" stroke="none" /></svg
+          >选关
+        </button>
+        <button id="closet">
+          <svg
+            viewBox="0 0 36 32"
+            aria-hidden="true"
+            stroke="#613a26"
+            stroke-linejoin="round"
+            stroke-width="2.4"
+          >
+            <path
+              fill="#f79071"
+              d="M11 3L3 7 1 16 9 18V29H27V18L35 16 33 7 25 3Q18 12 11 3Z"
+            />
+            <path
+              d="M13 16Q11 11 17 14L18 15Q23 10 24 15T18 22Q13 19 13 16Z"
+              fill="#fff6d6"
+              stroke="none"
+            /></svg
+          >衣橱
+        </button>
+      </div>
+      <div id="progress"></div>
+    </main>
+    <aside id="friends" aria-label="和小熊打招呼">
+      <button data-friend="yier" aria-label="和一二打招呼">
+        <span id="meet-yier" class="bubble" hidden></span>
+      </button>
+      <button data-friend="bubu" aria-label="和布布打招呼">
+        <span id="meet-bubu" class="bubble brown" hidden></span>
+      </button>
+    </aside>
+    <aside id="mission">
+      <button id="objective" title="查看本关目标"></button>
+      <div id="combo" hidden></div>
+    </aside>
     <header>
       <div id="orders"></div>
       <div id="stats">
-        <div class="pill">
-          <img src="assets/icons/star.svg" alt="得分" /><b id="score">0</b>
-        </div>
-        <div class="pill" id="time">
-          <img src="assets/icons/clock-3.svg" alt="时间" /><b id="timer"
-            >03:00</b
-          >
+        <button id="wallet" aria-label="金币与衣橱"></button>
+        <div id="readout">
+          <div class="pill">
+            <img src="assets/icons/star.svg" alt="得分" /><b id="score">0</b>
+          </div>
+          <div class="pill" id="time">
+            <img src="assets/icons/clock-3.svg" alt="时间" /><b id="timer"
+              >03:00</b
+            >
+          </div>
         </div>
         <button id="voice" hidden aria-pressed="false">
           <svg
@@ -37,10 +127,10 @@
           </svg>
           <span>开启语音</span>
         </button>
-        <button id="sound" title="音效 (M)">
-          <img src="assets/icons/volume-2.svg" alt="音效" />
+        <button id="sound" title="声音 (M)">
+          <img src="assets/icons/volume-2.svg" alt="声音" />
         </button>
-        <button id="settings" title="角色设置" aria-haspopup="dialog">
+        <button id="settings" title="角色与声音设置" aria-haspopup="dialog">
           <img src="assets/icons/settings.svg" alt="角色设置" />
         </button>
         <button id="help" title="玩法 (H)">
@@ -50,22 +140,52 @@
           <img src="assets/icons/pause.svg" alt="暂停" />
         </button>
       </div>
+      <aside id="voiceLesson" aria-label="语音指挥教学" hidden>
+        <button type="button" id="tryVoice">
+          <span><kbd>F</kbd><b>开麦指挥两只熊</b></span>
+          <span id="example" aria-live="polite">「一二切菜，布布煮汤」</span>
+        </button>
+        <button type="button" id="hideTip" aria-label="收起语音指挥教学">
+          ×
+        </button>
+      </aside>
     </header>
+    <aside id="lesson" aria-label="第一碗汤的做法" hidden>
+      <div class="paper">
+        <h2 id="recipeTitle">第一碗汤</h2>
+        <ol id="recipe"></ol>
+      </div>
+      <button id="skip" type="button">跳过教学 <span>›</span></button>
+    </aside>
+    <div id="reward" hidden></div>
     <div id="toast" aria-live="polite" hidden></div>
-    <div id="speech" hidden><span></span><strong aria-live="polite"></strong></div>
-    <footer>
-      <span><kbd>WASD</kbd> 移动</span><span><kbd>Shift</kbd> 加速</span>
+    <div id="speech" hidden>
+      <span></span><strong aria-live="polite"></strong>
+    </div>
+    <footer id="prompt">
+      <span id="move"><kbd>WASD</kbd> 移动</span>
       <span id="action"><kbd>空格</kbd> <strong>互动</strong></span>
-      <span title="按 V 对比平视、抬头和自选角度"
-        ><kbd>V</kbd> <strong id="pose">20°</strong></span
-      >
+      <span id="pose" hidden></span>
+      <span id="lessonStep" aria-live="polite" hidden></span>
       <span id="guide">移动开始营业</span>
     </footer>
+    <div id="welcomeTip" hidden>
+      需要支持 WebGL 的浏览器，请开启硬件加速后重试。
+    </div>
     <dialog id="preferences" aria-labelledby="settingsTitle">
       <h2 id="settingsTitle">
-        <img src="assets/icons/settings.svg" alt="" />角色设置
+        <img src="assets/icons/settings.svg" alt="" />角色与声音设置
       </h2>
       <canvas id="preview" aria-label="一二、厨师和布布的抬头角度预览"></canvas>
+      <div id="listen">
+        <button data-sample="yier" aria-label="试听一二，再点换一句">
+          <img alt="" src="assets/icons/volume-2.svg" />一二
+        </button>
+        <span id="sampleCaption" role="status">点名字试听</span>
+        <button data-sample="bubu" aria-label="试听布布，再点换一句">
+          <img alt="" src="assets/icons/volume-2.svg" />布布
+        </button>
+      </div>
       <div class="angle-title">
         <label for="angle">抬头角度</label>
         <output for="angle" id="degrees"></output>
@@ -80,19 +200,60 @@
         autofocus
       />
       <div class="limits"><span>平视 0°</span><span>朝向镜头 46°</span></div>
+      <div class="setting-row">
+        <label><input id="music" type="checkbox" /> 海湾小曲</label
+        ><label><input type="checkbox" id="talk" checked /> 小熊说话</label
+        ><label><input type="checkbox" id="chat" checked /> 队友气泡</label>
+      </div>
       <div class="buttons">
-        <button id="defaults">恢复默认</button>
+        <button id="defaults">角度复位</button>
         <button id="done">完成</button>
       </div>
     </dialog>
     <div id="modal" hidden>
-      <section role="dialog" aria-modal="true">
+      <aside id="mirror">
+        <div id="mirrorVoice" hidden></div>
+        <div
+          id="spin"
+          tabindex="0"
+          role="button"
+          aria-pressed="false"
+          aria-label="点小熊比心，左右拖动预览衣服"
+        ></div>
+        <div class="camera-buttons">
+          <button id="rotateLeft" title="左转">↶</button>
+          <button id="snapshot">
+            <svg
+              viewBox="0 0 24 24"
+              width="21"
+              stroke="currentColor"
+              stroke-width="2"
+              fill="none"
+            >
+              <path
+                d="M2 8Q2 6 4 6H7L9 3H15L17 6H20Q22 6 22 8V19Q22 21 20 21H4Q2 21 2 19Z"
+              />
+              <circle cx="12" cy="13" r="4.2" /></svg
+            ><span>保存合照</span>
+          </button>
+          <button id="rotateRight" title="右转">↷</button>
+        </div>
+      </aside>
+      <section role="dialog" aria-modal="true" aria-labelledby="heading">
+        <button id="back" aria-label="返回">×</button>
         <div class="brand">
           <img src="assets/icons/chef-hat.svg" alt="" /> 一二布布餐厅 · 海湾汤屋
         </div>
-        <h1></h1>
+        <h2 id="heading"></h2>
         <div id="detail"></div>
+        <button id="closeShift" hidden>现在收摊</button>
+        <div class="memories">
+          <button id="souvenir" hidden>保存合影明信片</button
+          ><button id="prize" hidden>逛衣橱</button>
+        </div>
         <div class="buttons">
+          <button id="freePlay" hidden>自由营业</button>
+          <button id="home">回首页</button>
           <button id="reset">重新开局</button
           ><button id="resume">继续游戏</button>
         </div>

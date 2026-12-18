@@ -2,15 +2,37 @@ use std::{
     ffi::{c_char, CStr},
     sync::Mutex,
 };
-use tauri::ipc::Channel;
+use tauri::{async_runtime, ipc::Channel};
 
 type Events = Channel<(String, String)>;
 // There is one kitchen window. Ignore callbacks from a previous listening session.
 static LISTENER: Mutex<(u32, Option<Events>)> = Mutex::new((0, None));
+static PERMISSIONS: Mutex<Vec<async_runtime::Sender<bool>>> = Mutex::new(Vec::new());
 
 extern "C" {
     fn kitchen_voice_available() -> bool;
+    fn kitchen_request_microphone(reply: extern "C" fn(bool));
     fn kitchen_voice(id: u32, callback: Option<extern "C" fn(u32, *const c_char, *const c_char)>);
+}
+
+extern "C" fn permission_result(granted: bool) {
+    for request in PERMISSIONS.lock().unwrap().drain(..) {
+        let _ = request.try_send(granted);
+    }
+}
+
+#[tauri::command]
+pub async fn request_microphone() -> bool {
+    let (tx, mut rx) = async_runtime::channel(1);
+    {
+        let mut pending = PERMISSIONS.lock().unwrap();
+        pending.push(tx);
+        if pending.len() == 1 {
+            // The callback is always delivered asynchronously on macOS.
+            unsafe { kitchen_request_microphone(permission_result) }
+        }
+    }
+    rx.recv().await.unwrap_or(false)
 }
 
 extern "C" fn receive(id: u32, kind: *const c_char, text: *const c_char) {
@@ -35,8 +57,12 @@ pub fn voice_available() -> bool {
 }
 
 #[tauri::command]
-pub fn listen(events: Events) {
+pub fn listen(window: tauri::Window, events: Events) -> Result<(), &'static str> {
+    if !window.is_focused().unwrap_or(false) {
+        return Err("请回到餐厅后再开麦");
+    }
     set_listener(Some(events));
+    Ok(())
 }
 
 #[tauri::command]

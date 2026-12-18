@@ -51,4 +51,7 @@ fn build_voice() {
     println!("cargo:rustc-link-search=native={}", runtime.display());
     let sdk = xcrun(&["--show-sdk-path"]);
     println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
+    // Cargo's test binary runs outside the application bundle. The SDK may
+    // emit @rpath references to the Swift concurrency runtime there.
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }

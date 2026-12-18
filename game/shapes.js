@@ -31,9 +31,14 @@ export function box(p, c, x, y, z, w, h, d, r = 0.045) {
   return make(p, shape, c, x, y, z)
 }
 export function ball(p, c, x, y, z, w, h = w, d = w) {
+  const size = Math.max(w, h, d)
+  const detail = size < 0.105 ? 10 : size < 0.35 ? 14 : 22
   const m = make(
     p,
-    geo('ball', () => new T.SphereGeometry(1, 20, 14)),
+    geo(
+      'ball' + detail,
+      () => new T.SphereGeometry(1, detail, Math.ceil(detail * 0.67)),
+    ),
     c,
     x,
     y,
@@ -45,7 +50,10 @@ export function ball(p, c, x, y, z, w, h = w, d = w) {
 export function cyl(p, c, x, y, z, r, h, b = r) {
   return make(
     p,
-    geo('c' + [r, h, b], () => new T.CylinderGeometry(r, b, h, 28)),
+    geo(
+      'c' + [r, h, b],
+      () => new T.CylinderGeometry(r, b, h, Math.max(r, b) < 0.2 ? 12 : 28),
+    ),
     c,
     x,
     y,
@@ -55,7 +63,7 @@ export function cyl(p, c, x, y, z, r, h, b = r) {
 export function ring(p, c, x, y, z, r, t) {
   const m = make(
     p,
-    geo('t' + [r, t], () => new T.TorusGeometry(r, t, 8, 32)),
+    geo('t' + [r, t], () => new T.TorusGeometry(r, t, 6, r < 0.3 ? 18 : 36)),
     c,
     x,
     y,
@@ -71,9 +79,13 @@ export function pack(g) {
   const inv = g.matrixWorld.clone().invert()
   g.traverse((m) => {
     if (!m.isMesh) return
-    const part = m.geometry.index
-      ? m.geometry.toNonIndexed()
-      : m.geometry.clone()
+    // Preserve shared vertices and normals (especially on curved toys).
+    const part = m.geometry.clone()
+    if (!part.index)
+      part.setIndex(
+        Array.from({ length: part.attributes.position.count }, (_, i) => i),
+      )
+    part.deleteAttribute('uv')
     part.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, m.matrixWorld))
     const arr = new Float32Array(part.attributes.position.count * 3)
     for (let i = 0; i < arr.length; i += 3) m.material.color.toArray(arr, i)
@@ -117,11 +129,28 @@ export function food(p, id, x, y, z, scale = 1) {
       [0.1, -0.1],
     ])
       ball(g, 0xffdc9a, x, 0.523, z, 0.05, 0.022, 0.044)
+  } else if (id === 'p') {
+    for (let i = 0; i < 8; i++) {
+      const a = (i * tau) / 8
+      const lobe = ball(
+        g,
+        i % 2 ? 0xff9213 : 0xffb31c,
+        0.18 * Math.sin(a),
+        0.23,
+        0.18 * Math.cos(a),
+        0.133,
+        0.225,
+        0.161,
+      )
+      lobe.rotation.y = a
+    }
+    cyl(g, 0x568027, 0, 0.465, 0, 0.052, 0.18, 0.07).rotation.z = -0.27
+    ball(g, 0x70af35, 0.106, 0.454, 0, 0.124, 0.035, 0.068).rotation.z = -0.27
   } else if (id[0] === 'c') {
     for (let i = 0; i < 6; i++)
       box(
         g,
-        id === 'ct' ? 0xf34325 : 0xdf9964,
+        id === 'ct' ? 0xf34325 : id === 'cp' ? 0xff981d : 0xdf9964,
         ((i % 3) - 1) * 0.23,
         0.12,
         Math.floor(i / 3) * 0.24 - 0.12,
@@ -132,7 +161,25 @@ export function food(p, id, x, y, z, scale = 1) {
   } else {
     cyl(g, 0xfff8e1, 0, 0.165, 0, 0.4, 0.31, 0.25)
     ring(g, 0x429caa, 0, 0.274, 0, 0.38, 0.025)
-    cyl(g, id === 'st' ? 0xfa4827 : 0xedb474, 0, 0.33, 0, 0.35, 0.016)
+    cyl(
+      g,
+      id === 'st'
+        ? 0xfa4827
+        : id === 'sp'
+          ? 0xffb821
+          : id === 'sx'
+            ? 0xfd7651
+            : 0xedb474,
+      0,
+      0.33,
+      0,
+      0.35,
+      0.016,
+    )
+    if (id === 'sx') {
+      ball(g, 0xffead0, -0.155, 0.34, 0.1, 0.088, 0.043, 0.114)
+      ball(g, 0xe93d17, 0.13, 0.34, 0.16, 0.092, 0.047, 0.072)
+    }
     ball(g, 0x6aa136, 0, 0.35, 0, 0.13, 0.035, 0.07)
   }
   return g

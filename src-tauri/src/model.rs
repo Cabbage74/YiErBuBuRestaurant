@@ -16,6 +16,7 @@ use tauri::Manager;
 const INSTALL: &str = "请先安装餐厅本地模型";
 const ERROR: &str = "本地模型暂时不可用，请重新开启语音";
 const PROMPT: &str = include_str!("intent.txt");
+const GRAMMAR: &str = include_str!("plan.gbnf");
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 
 struct Worker {
@@ -35,10 +36,10 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn start(dir: &Path) -> Result<Self, &'static str> {
+    fn start(dir: &Path, adapter: &Path) -> Result<Self, &'static str> {
         let bin = dir.join("llama-b13331/llama-server");
         let model = dir.join("Qwen3.5-2B-Q4_K_M.gguf");
-        if !bin.is_file() || !model.is_file() {
+        if !bin.is_file() || !model.is_file() || !adapter.is_file() {
             return Err(INSTALL);
         }
         // macOS has a 104-byte limit on Unix socket paths.
@@ -53,8 +54,10 @@ impl Worker {
             .arg(&socket)
             .arg("-m")
             .arg(model)
+            .arg("--lora")
+            .arg(adapter)
             .args(["--offline", "--no-webui", "--log-disable", "--reasoning", "off"])
-            .args(["-c", "2048", "-np", "1", "--threads-http", "1"])
+            .args(["-c", "4096", "-np", "1", "--threads-http", "1"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -95,38 +98,25 @@ impl Worker {
     }
 
     fn classify(&self, input: &str) -> Result<String, &'static str> {
-        let mut messages = vec![json!({"role":"system","content":PROMPT})];
-        for (example, intent) in [
-            ("帮我弄点西红柿", "A"),
-            ("这碗你来端吧", "B"),
-            ("这锅我自己来", "C"),
-            ("汤送了吗", "D"),
-            ("一二别切番茄了改切蘑菇", "A"),
-            ("上面的汤交给你了", "B"),
-            ("别送了", "C"),
-            ("我去切蘑菇", "D"),
-            ("布布切蘑菇", "A"),
-            ("一二把汤端出去", "B"),
-            ("一二做一碗番茄汤", "F"),
-            ("布布帮我煮蘑菇汤", "F"),
-            ("一二拿个蘑菇", "G"),
-        ] {
-            messages.push(json!({"role":"user","content":format!("玩家：{example}")}));
-            messages.push(json!({"role":"assistant","content":intent}));
-        }
-        messages.push(json!({"role":"user","content":input}));
         let body = json!({
-            "messages":messages,
-            "temperature":0,"max_tokens":1,"cache_prompt":true,
-            "grammar":"root ::= [A-G]",
+            "messages":[
+                {"role":"system","content":PROMPT.trim()},
+                {"role":"user","content":input}
+            ],
+            "temperature":0,"max_tokens":56,"cache_prompt":true,
+            "grammar":GRAMMAR,
             "chat_template_kwargs":{"enable_thinking":false}
         });
         let result = self
             .request("/v1/chat/completions", &body.to_string())
             .map_err(|_| ERROR)?;
-        result["choices"][0]["message"]["content"]
+        let choice = &result["choices"][0];
+        if choice["finish_reason"] != "stop" {
+            return Err("没听完整，请分开说");
+        }
+        choice["message"]["content"]
             .as_str()
-            .filter(|s| s.len() == 1 && "ABCDEFG".contains(s))
+            .filter(|s| !s.is_empty() && s.len() <= 300)
             .map(str::to_owned)
             .ok_or(ERROR)
     }
@@ -138,17 +128,22 @@ pub fn shutdown() {
 
 #[tauri::command]
 pub async fn classify(app: tauri::AppHandle, input: String) -> Result<String, &'static str> {
-    if input.len() > 1500 {
+    if input.len() > 1500 || input.contains("<|") {
         return Err("这句话有点长，请分开说");
     }
     let dir = app.path().app_data_dir().map_err(|_| INSTALL)?.join("voice");
+    let adapter = app
+        .path()
+        .resource_dir()
+        .map_err(|_| INSTALL)?
+        .join("assets/kitchen.gguf");
     tauri::async_runtime::spawn_blocking(move || {
         let mut slot = WORKER.lock().unwrap();
         if slot.is_none() {
-            *slot = Some(Worker::start(&dir)?);
+            *slot = Some(Worker::start(&dir, &adapter)?);
         }
         let result = slot.as_ref().unwrap().classify(&input);
-        if result.is_err() {
+        if result == Err(ERROR) {
             *slot = None;
         }
         result
@@ -156,3 +151,7 @@ pub async fn classify(app: tauri::AppHandle, input: String) -> Result<String, &'
     .await
     .map_err(|_| ERROR)?
 }
+
+#[cfg(test)]
+#[path = "../../tests/voice-model.rs"]
+mod tests;

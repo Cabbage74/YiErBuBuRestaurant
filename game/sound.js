@@ -1,0 +1,280 @@
+// Two variations of a short original theme. Each column is an eighth note.
+// A little swing on the off-beats keeps the mallets and bass conversational.
+const daylight = [
+  [48, 52, 55, 59],
+  [47, 50, 55, 59],
+  [45, 48, 52, 55],
+  [43, 47, 50, 55],
+  [41, 45, 48, 52],
+  [40, 43, 48, 52],
+  [38, 41, 45, 48],
+  [43, 47, 50, 53],
+]
+const evening = [
+  [45, 48, 52, 55],
+  [40, 43, 47, 52],
+  [41, 45, 48, 52],
+  [48, 52, 55, 59],
+  [38, 41, 45, 48],
+  [40, 44, 47, 50],
+  [45, 48, 52, 57],
+  [43, 47, 50, 53],
+]
+const melody = [
+  [76, 0, 79, 0, 83, 81, 79, 0],
+  [0, 74, 76, 79, 0, 0, 74, 0],
+  [72, 0, 69, 0, 72, 76, 79, 0],
+  [74, 0, 0, 0, 0, 67, 69, 71],
+  [72, 0, 77, 0, 76, 0, 72, 0],
+  [0, 71, 72, 74, 76, 0, 79, 0],
+  [77, 0, 76, 74, 0, 72, 69, 0],
+  [71, 0, 74, 0, 0, 0, 0, 0],
+  [0, 76, 79, 83, 84, 0, 79, 0],
+  [83, 0, 79, 0, 74, 0, 71, 0],
+  [0, 72, 76, 81, 0, 79, 76, 0],
+  [74, 0, 67, 0, 0, 69, 71, 0],
+  [72, 0, 76, 0, 81, 0, 0, 79],
+  [0, 76, 72, 0, 67, 0, 69, 71],
+  [72, 0, 69, 0, 74, 0, 71, 0],
+  [72, 0, 0, 0, 0, 0, 0, 0],
+]
+const moon = [
+  [69, 0, 72, 0, 0, 76, 0, 79],
+  [71, 0, 67, 0, 0, 0, 0, 0],
+  [69, 0, 72, 0, 76, 0, 0, 74],
+  [72, 0, 0, 0, 67, 0, 64, 0],
+  [65, 0, 69, 0, 0, 72, 74, 0],
+  [71, 0, 68, 0, 64, 0, 0, 0],
+  [69, 0, 0, 0, 0, 64, 69, 0],
+  [67, 0, 0, 74, 0, 0, 0, 0],
+]
+export const pace = (night) => (night ? 0.32 : 0.276)
+export function measure(step, night = false) {
+  const bar = Math.floor(step / 8)
+  const beat = step % 8
+  const chord = (night ? evening : daylight)[bar % 8]
+  const notes = []
+  function add(instrument, midi, volume, delay = 0) {
+    const hz = 440 * 2 ** ((midi - 69 + (bar % 32 >= 16 ? 5 : 0)) / 12)
+    notes.push([instrument, hz, volume, delay])
+  }
+  const score = night ? moon : melody
+  const n = score[bar % score.length][beat]
+  if (n) add(night ? 'bell' : 'marimba', n, 0.038, beat % 2 ? 0.025 : 0)
+  if (beat === 0 || beat === 4) add('bass', !beat ? chord[0] : chord[2], 0.061)
+  if (beat === 2 || beat === 6 || (beat === 7 && bar % 4 === 1)) {
+    for (let i = 0; i < 3; i++)
+      add('pluck', chord[1 + i] + 12, 0.014, i * 0.014)
+  }
+  if (!night && bar % 4 !== 3) {
+    if (beat === 0 || beat === 4) add('drum', 130, 0.031)
+    if (beat % 2) add('brush', 440, 0.014, beat === 3 ? 0.021 : 0.009)
+  }
+  return notes
+}
+
+const durations = {
+  bass: 0.67,
+  marimba: 0.55,
+  bell: 1.12,
+  pluck: 0.32,
+  drum: 0.18,
+  brush: 0.081,
+  wood: 0.11,
+  pop: 0.156,
+  coin: 0.42,
+}
+export const sampleRate = 24000
+// Tiny mono instrument samples. Generate each pitch just once, then reuse it.
+export function sample(type, f) {
+  const seconds = durations[type]
+  const data = new Float32Array(Math.round(seconds * sampleRate))
+  let seed = 2341,
+    previous = 0
+  for (let i = 0; i < data.length; i++) {
+    const t = i / sampleRate,
+      u = t / seconds
+    const a = 2 * Math.PI * t * f
+    const sin = Math.sin
+    let s
+    switch (type) {
+      case 'bell':
+        s =
+          sin(a) +
+          0.32 * sin(a * 2.011) * Math.exp(-7 * t) +
+          0.08 * sin(a * 3.91)
+        break
+      case 'coin':
+        s = sin(a) + 0.24 * sin(1.51 * a) + 0.1 * sin(a * 2.02)
+        break
+      case 'marimba':
+        s =
+          sin(a) +
+          (0.49 * sin(4.01 * a) + 0.117 * sin(7.34 * a)) * Math.exp(-24 * t)
+        break
+      case 'pluck':
+        s = 0.83 * sin(a) + 0.24 * sin(a * 2.003) + 0.11 * sin(a * 3)
+        break
+      case 'bass':
+        s = 0.75 * sin(a) + 0.235 * sin(a * 2) + 0.056 * sin(a * 3)
+        break
+      case 'pop':
+        s = sin(a * (0.55 + u * 0.75))
+        break
+      case 'drum':
+        s = sin(a * (1.07 - 0.434 * u))
+        break
+      case 'brush':
+      case 'wood': {
+        seed = (seed * 16807) % 2147483647
+        const value = seed / 1073741824 - 1
+        if (type === 'wood')
+          s = 0.53 * sin(a) + 0.37 * sin(2.71 * a) + 0.35 * value
+        else s = value - previous
+        previous = value
+        break
+      }
+    }
+    const attack =
+      type === 'wood' || type === 'brush'
+        ? 0.0008
+        : type === 'bass'
+          ? 0.011
+          : 0.0031
+    data[i] =
+      s *
+      Math.min(1, t / attack) *
+      Math.exp(-5.1 * u) *
+      Math.min(1, (1 - u) * 35)
+  }
+  return data
+}
+const actions = {
+  pick: [['pop', 624, 0.064]],
+  tap: [
+    ['wood', 312, 0.098],
+    ['wood', 516, 0.025, 0.022],
+  ],
+  simmer: [
+    ['pop', 286, 0.05],
+    ['pop', 410, 0.047, 0.073],
+    ['pop', 622, 0.032, 0.168],
+  ],
+  cut: [
+    ['wood', 347, 0.082],
+    ['marimba', 784, 0.043, 0.061],
+  ],
+  serve: [
+    ['bell', 659, 0.05],
+    ['coin', 988, 0.042, 0.09],
+    ['bell', 1319, 0.04, 0.169],
+  ],
+  express: [
+    ['marimba', 988, 0.068],
+    ['marimba', 1175, 0.064, 0.096],
+    ['marimba', 1568, 0.051, 0.17],
+  ],
+  ding: [
+    ['bell', 932, 0.057],
+    ['bell', 1175, 0.05, 0.08],
+  ],
+  hint: [['pop', 285, 0.035]],
+}
+
+export function soundtrack() {
+  const buffers = new Map()
+  let audio, sfx, band
+  let nextBeat = 0,
+    step = 0,
+    night = false,
+    playing,
+    ducking = false,
+    enabled = true,
+    quiet = false
+  function gain(bus, v) {
+    bus.gain.cancelScheduledValues(audio.currentTime)
+    bus.gain.setTargetAtTime(v, audio.currentTime, 0.023)
+  }
+  function unlock() {
+    if (!audio && window.AudioContext) {
+      try {
+        audio = new window.AudioContext()
+        sfx = audio.createGain()
+        band = audio.createGain()
+        band.gain.value = 0
+        sfx.connect(audio.destination)
+        band.connect(audio.destination)
+      } catch {
+        audio = null
+      }
+    }
+    if (audio?.state === 'suspended') audio.resume().catch(() => {})
+  }
+  function playTo(bus, notes, when) {
+    for (const [type, hz, volume, offset = 0] of notes) {
+      const key = type + hz
+      if (!buffers.has(key)) {
+        const data = sample(type, hz)
+        const clip = audio.createBuffer(1, data.length, sampleRate)
+        clip.copyToChannel(data, 0)
+        buffers.set(key, clip)
+      }
+      const source = audio.createBufferSource()
+      source.buffer = buffers.get(key)
+      const level = audio.createGain()
+      level.gain.value = volume
+      source.connect(level)
+      level.connect(bus)
+      source.start(when + offset)
+    }
+  }
+  function play(chime, volume = 0.056) {
+    if (!enabled || !audio || !chime) return
+    const notes =
+      typeof chime === 'string'
+        ? actions[chime]
+        : chime.map((n, i) => ['marimba', n, volume, i * 0.081])
+    if (notes) playTo(sfx, notes, audio.currentTime)
+  }
+  function effects(sound) {
+    enabled = sound
+    if (audio) gain(sfx, !enabled ? 0 : quiet ? 0.29 : 1)
+  }
+  function update(sound, music, mic, afterDark, speaking = false) {
+    if (!audio) return
+    const active = !!(
+      sound &&
+      music &&
+      !mic &&
+      !document.hidden &&
+      document.hasFocus()
+    )
+    if (enabled !== sound || mic !== quiet) {
+      quiet = mic
+      effects(sound)
+    }
+    if (playing !== active || ducking !== speaking) {
+      playing = active
+      ducking = speaking
+      gain(band, active ? (ducking ? 0.3 : 0.77) : 0)
+    }
+    if (!active) return
+    if (night !== !!afterDark) {
+      night = !!afterDark
+      step = nextBeat = 0
+    }
+    if (audio.currentTime + 0.061 < nextBeat) return
+    nextBeat = Math.max(nextBeat, audio.currentTime)
+    playTo(band, measure(step++, night), nextBeat)
+    nextBeat += pace(night)
+  }
+  return {
+    unlock,
+    update,
+    play,
+    effects,
+    get context() {
+      return audio
+    },
+  }
+}

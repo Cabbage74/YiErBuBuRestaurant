@@ -1,13 +1,16 @@
 {
   "name": "yier-bubu-restaurant",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
+    "icons": "node tools/icons.js",
     "build": "node tools/build.js",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "postdesktop:build": "node tools/link-app.js",
+    "test:voice": "node tests/voice-smoke.js",
+    "test:model": "cargo test --manifest-path src-tauri/Cargo.toml -- model::tests::spoken_plans --ignored --nocapture",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

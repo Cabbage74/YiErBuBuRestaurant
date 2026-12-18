@@ -62,9 +62,9 @@ export function setupSettings() {
       dialog.showModal()
       this.preview(0)
     },
-    preview(dt) {
+    preview(dt, speaker) {
       previewTime += dt
-      drawPreview(previewTime, this.tilt)
+      drawPreview(previewTime, this.tilt, speaker)
     },
     compare() {
       // Temporary comparisons don't overwrite the user's preferred angle.

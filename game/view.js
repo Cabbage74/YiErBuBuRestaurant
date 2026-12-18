@@ -1,9 +1,76 @@
 import * as T from 'three'
 import { character } from './characters.js'
-import { island, sea } from './island.js'
+import { guests } from './guests.js'
+import { sea } from './bay.js'
+import { island, gull } from './island.js'
 import { cyl, group, food, pack, ball, ring, box } from './shapes.js'
-import { kitchen, chopSeconds, owner, names } from './logic.js'
-export function setup() {
+import { chopSeconds, owner, names, suggestion } from './logic.js'
+import { dishes, ingredients } from './levels.js'
+import { otherHalf } from './team.js'
+import { harbor } from './harbor.js'
+// One instanced draw. Prints lie on the tiles, under everything in the room.
+function pawTrail(scene) {
+  const stamp = document.createElement('canvas')
+  stamp.width = stamp.height = 96
+  const ink = stamp.getContext('2d')
+  ink.lineWidth = 5
+  ink.fillStyle = '#ffdf54'
+  ink.strokeStyle = '#934124'
+  for (const [x, y, r] of [
+    [16, 37, 10],
+    [46, 20, 11],
+    [78, 35, 10],
+    [47, 65, 22],
+  ]) {
+    ink.beginPath()
+    ink.ellipse(x, y, r, r * (r > 12 ? 0.83 : 1.18), 0, 0, Math.PI * 2)
+    ink.fill()
+    ink.stroke()
+  }
+  const texture = new T.CanvasTexture(stamp)
+  texture.colorSpace = T.SRGBColorSpace
+  const dots = new T.InstancedMesh(
+    new T.PlaneGeometry(1, 1),
+    new T.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+    }),
+    36,
+  )
+  dots.frustumCulled = false
+  dots.visible = false
+  const dot = new T.Object3D()
+  scene.add(dots)
+  return (p, path, t) => {
+    dots.visible = !!path?.length
+    if (!dots.visible) return
+    let next = 1.07
+    dots.count = 0
+    for (const corner of path) {
+      const dx = corner.x - p.x,
+        dz = corner.z - p.z
+      const length = Math.hypot(dx, dz)
+      while (next < length && dots.count < 36) {
+        const sway = dots.count % 2 ? 0.075 : -0.075
+        dot.position.set(
+          p.x + (dx * next + dz * sway) / length,
+          0.035,
+          p.z + (dz * next - dx * sway) / length,
+        )
+        dot.rotation.set(-Math.PI / 2, 0, Math.atan2(-dx, -dz))
+        dot.scale.setScalar(0.425 + 0.055 * Math.sin(5 * t - dots.count))
+        dot.updateMatrix()
+        dots.setMatrixAt(dots.count++, dot.matrix)
+        next += 0.72
+      }
+      next -= length
+      p = corner
+    }
+    dots.instanceMatrix.needsUpdate = true
+  }
+}
+export function setup(wardrobe) {
   const renderer = new T.WebGLRenderer({
     canvas: document.getElementById('kitchen'),
     antialias: true,
@@ -13,10 +80,17 @@ export function setup() {
   renderer.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-10, 10, 6, -6, 0.1, 88)
-  lightScene(scene)
+  const sun = lightScene(scene)
+  const landing = harbor(lightScene)
+  let room = null
   const ocean = sea(scene)
-  island(scene)
-  const actors = [0, 1, 2].map((i) => character(scene, i))
+  const visitor = gull(scene)
+  const customer = guests(scene)
+  const restaurant = island(scene)
+  const trail = pawTrail(scene)
+  let recipePage = 0
+  const rigs = group(scene)
+  const actors = [0, 1, 2].map((i) => character(rigs, i))
   // Soft contact shadows anchor moving feet and furniture to the tiles.
   const paint = document.createElement('canvas')
   paint.width = paint.height = 128
@@ -57,18 +131,40 @@ export function setup() {
   }
   const pointer = label('你', 'pointer')
   const focus = label('', 'focus')
-  for (const s of kitchen) {
+  const cue = label(
+    '<svg viewBox="0 0 32 23"><path d="M4 2L16 7L28 2Q32 2 30 7L18 20Q16 22 14 20L2 7Q0 2 4 2Z" fill="#ffc633" stroke="#6b311d" stroke-width="2.5"/><path d="M7 6L16 10L25 6" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    'cue',
+  )
+  const bubbles = [label('', 'bubble white'), label('', 'bubble brown')]
+  function setRoom(game) {
+    room = game
+    for (const b of game.bears) b.look = wardrobe.worn[b.id]
+    restaurant.set(game)
+    sun.color.setHex(game.level.night ? 0xffd7a8 : 0xffeedb)
+    sun.intensity = game.level.night ? 1.35 : 1.83
+    for (const fxItem of Object.values(fx)) fxItem.tag.hidden = true
+    for (const s of Object.values(game.stations)) {
+      if (!fx[s.id]) buildStation(s)
+      const f = fx[s.id]
+      f.tag.hidden = false
+      for (const o of Object.values(f.items || {})) o.position.x = s.x
+      for (const o of Object.values(f.portions || {})) o.position.x = s.x
+    }
+    recipePage = game.learning ? 1 : 0
+    frameKitchen()
+  }
+  function buildStation(s) {
     const pot = s.id.startsWith('pot'),
       board = s.id.startsWith('board')
     const f = (fx[s.id] = { tag: label(s.title) })
     if (board || pot) {
       f.items = {}
-      for (const id of ['m', 't']) {
+      for (const id of board ? ingredients : dishes) {
         if (board) f.items[id] = pack(food(scene, 'c' + id, s.x, 1.23, 0, 1.24))
         else
           f.items[id] = cyl(
             scene,
-            id === 't' ? 0xf9471b : 0xfbba66,
+            { t: 0xf9471b, m: 0xfbba66, p: 0xffab13, x: 0xfe6e46 }[id],
             s.x,
             1.874,
             s.z,
@@ -78,7 +174,7 @@ export function setup() {
       }
       if (board) {
         f.raw = {}
-        for (const k of ['m', 't'])
+        for (const k of ingredients)
           f.raw[k] = pack(food(scene, k, s.x, 1.21, 0, 0.9))
         const blade = (f.blade = group(scene))
         box(blade, 0xd8edf0, 0, 0, -0.145, 0.21, 0.045, 0.505)
@@ -86,10 +182,14 @@ export function setup() {
         pack(blade)
         f.progress = label('<i></i>', 'chop-progress')
       }
-      if (pot)
+      if (pot) {
+        f.portions = {}
+        for (const k of ['t', 'm'])
+          f.portions[k] = pack(food(scene, 'c' + k, s.x, 1.855, s.z, 1.04))
         f.steam = [0, 1, 2, 3].map(() =>
           ball(scene, 0xfffaf0, s.x, 2, s.z, 0.09),
         )
+      }
     }
   }
   const v = new T.Vector3()
@@ -99,23 +199,36 @@ export function setup() {
     el.style.top = (1 - v.y) * 50 + '%'
   }
   function resize() {
-    const w = innerWidth,
-      h = innerHeight
-    const room = h - Math.min(h * 0.25, 160)
-    const unit = Math.min(w / 20.4, room / 11.27)
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6, 2300 / w))
-    renderer.setSize(w, h)
-    const dz = -0.96
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6, 2300 / innerWidth))
+    renderer.setSize(innerWidth, innerHeight)
+    const dz = -1.18
     cam.position.set(0, 22, dz + 20)
     cam.lookAt(0, 0, dz)
-    cam.left = -w / unit / 2
-    cam.right = -cam.left
+    cam.updateMatrixWorld()
+    frameKitchen()
+  }
+  // Allow room for the recipe, then ease the island back to centre.
+  // Only the projection changes here. Keep the same WebGL drawing buffer.
+  function frameKitchen() {
+    const w = innerWidth,
+      h = innerHeight
+    const height = (h - Math.min(h * 0.275, 209)) / 11.27
+    const base = Math.min(w / 20.4, height)
+    const lesson = Math.min(w / 22.65, height)
+    const blend = recipePage * recipePage * (3 - 2 * recipePage)
+    const unit = base + blend * (lesson - base)
+    const offset = blend * Math.max(0, 9.38 - (w * 0.35) / lesson)
+    cam.left = -w / unit / 2 - offset
+    cam.right = w / unit / 2 - offset
     cam.top = h / unit / 2
     cam.bottom = -cam.top
     cam.updateProjectionMatrix()
-    cam.updateMatrixWorld()
     document.documentElement.style.setProperty('--u', unit + 'px')
-    for (const s of kitchen) {
+    layout()
+  }
+  function layout() {
+    if (!room) return
+    for (const s of Object.values(room.stations)) {
       const x = s.x
       const y =
         s.id === 'hatch'
@@ -137,17 +250,76 @@ export function setup() {
   }
   window.addEventListener('resize', resize)
   resize()
-  return function draw(g, t, dt, target, tilt) {
-    const p = g.player
+  return function draw(g, t, dt, target, tilt, title = false, poses, step) {
+    if (title) {
+      return landing(renderer, rigs, actors, t, dt, title, g, wardrobe)
+    }
+    if (room !== g || rigs.parent !== scene) {
+      scene.add(rigs)
+      rigs.scale.setScalar(1)
+      setRoom(g)
+    }
+    if (!g.learning && recipePage > 0) {
+      recipePage = Math.max(0, recipePage - dt * 1.65)
+      frameKitchen()
+    }
+    const [p, yier, bubu] = poses
+    for (const b of g.bears) {
+      if (b.showOff > 0) b.showOff = Math.max(0, b.showOff - dt)
+      if (b.heartTime > 0) b.heartTime = Math.max(0, b.heartTime - dt)
+      if (g.mode === 'ready' && b.bubbleTime > 0)
+        b.bubbleTime = Math.max(0, b.bubbleTime - dt)
+    }
     actors[0](p, t, dt, tilt)
-    actors[1](g.yier, t, dt, tilt)
-    actors[2](g.bubu, t, dt, tilt)
+    actors[1](yier, t, dt, tilt)
+    actors[2](bubu, t, dt, tilt)
     mark.position.set(p.x, 0, p.z)
-    ;[p, g.yier, g.bubu].forEach((a, i) =>
-      shadows[i].position.set(a.x, 0.018, a.z),
-    )
+    poses.forEach((a, i) => shadows[i].position.set(a.x, 0.018, a.z))
     locate(pointer, p.x, 2.94 + 0.6 * tilt + Math.sin(t * 4) * 0.066, p.z)
-    pointer.hidden = !!target
+    if (step && step.target !== target) target = null
+    pointer.hidden =
+      !!target ||
+      !!g.player.cutting ||
+      g.level.time - g.left > 3 ||
+      !!step?.index
+    trail(p, step?.path, t)
+    const next = step ? step.target : suggestion(g)
+    cue.hidden = !next || next === target || !!step?.waiting
+    if (!cue.hidden) {
+      if (next.id === 'hatch') locate(cue, next.x, 0.98, next.z + 0.38)
+      else
+        locate(
+          cue,
+          next.x,
+          next.id.startsWith('board') ? 1.9 : 2.684,
+          next.z - 0.45,
+        )
+    }
+    let firstBubble
+    for (const [i, b] of g.bears.entries()) {
+      const el = bubbles[i]
+      const text =
+        b.spoken ||
+        (b.bubbleTime > 0 ? b.bubble : g.mode === 'ready' ? b.name : '')
+      el.hidden = !text
+      if (!text) continue
+      if (el.textContent !== text) el.textContent = text
+      const tall = ['dream', 'winter', 'star', 'noel'].includes(b.look)
+      locate(
+        el,
+        poses[i + 1].x,
+        2.94 + 0.35 * tilt + (tall ? 0.48 : 0),
+        poses[i + 1].z,
+      )
+      const top = parseFloat(el.style.top)
+      const left = parseFloat(el.style.left)
+      const overlap =
+        firstBubble &&
+        Math.abs(firstBubble.x - left) < 12 &&
+        Math.abs(firstBubble.y - top) < 5
+      el.style.top = Math.max(top - (overlap ? 5.2 : 0), 16.5) + '%'
+      firstBubble = { x: left, y: parseFloat(el.style.top) }
+    }
     focus.hidden = !target || !!p.cutting
     if (target) {
       locate(focus, target.x, 1.05, target.z)
@@ -159,8 +331,7 @@ export function setup() {
         const u = 1 - s.timer / chopSeconds
         for (const k in f.raw) f.raw[k].visible = !!s.chef && s.item === k
         f.progress.hidden = !s.chef
-        f.tag.hidden = !!s.chef
-        f.progress.firstChild.style.width = u * 100 + '%'
+        if (s.chef) f.progress.firstChild.style.width = u * 100 + '%'
         f.blade.position.set(
           s.x + (s.chef ? 0.24 - u * 0.44 : 0.592),
           s.chef ? 1.34 + 0.53 * Math.abs(Math.sin(u * 4 * Math.PI)) : 1.238,
@@ -169,23 +340,44 @@ export function setup() {
         f.blade.rotation.set(0, s.chef ? 0.16 : -0.34, s.chef ? -1.53 : 0)
       }
       const bear = owner(g, s.id)
-      const time = s.timer ? Math.ceil(s.timer) + ' 秒' : ''
-      let text =
-        time || (s.item ? (s.id.startsWith('pot') ? '盛汤' : '取菜') : s.title)
-      if (s.keep && s.item) text = '留给你'
-      else if (bear) {
-        const job = bear.job
-        if (f.blade)
-          text = bear.name + (s.item ? '取菜' : '切' + names[job.kind])
-        else text = bear.name + (job.type === 'cook' || !s.item ? '煮' : '送')
+      const active = target === s
+      const visible =
+        !s.chef &&
+        (active ||
+          step?.target === s ||
+          s.item ||
+          s.mixed ||
+          (s.id.length === 1 && !p.hand && !g.byChef.player) ||
+          (s.id === 'bin' && p.hand && g.handAge > 7))
+      f.tag.hidden = !visible
+      if (visible) {
+        const time = s.timer ? Math.ceil(s.timer) + ' 秒' : ''
+        let text =
+          time ||
+          (s.item ? (s.id.startsWith('pot') ? '盛汤' : '取菜') : s.title)
+        if (s.mixed && !s.item)
+          text = s.base ? '缺' + names['c' + otherHalf(s.base)] : '双鲜专锅'
+        if (s.item && !s.chef && !s.timer)
+          text = f.blade ? names[s.item] : names[s.item] + ' ✓'
+        if (s.keep && s.item) text = '留给你'
+        else if (bear && (s.item || active)) {
+          const job = bear.job
+          if (f.blade)
+            text =
+              bear.name + (s.item ? '取菜' : '切' + names[job.part || job.kind])
+          else if (!s.mixed || s.item)
+            text = bear.name + (job.type === 'cook' || !s.item ? '煮' : '送')
+        }
+        if (time && time !== text) text += ' · ' + time
+        if (f.tag.textContent !== text) f.tag.textContent = text
+        f.tag.classList.toggle('active', active)
+        f.tag.classList.toggle('done', !!s.item && !s.timer)
       }
-      if (time && time !== text) text += ' · ' + time
-      if (f.tag.textContent !== text) f.tag.textContent = text
-      f.tag.classList.toggle('active', target === s)
-      f.tag.classList.toggle('done', !!s.item && !s.timer)
       if (f.items)
         for (const k in f.items)
           f.items[k].visible = !s.chef && s.item.endsWith(k)
+      if (f.portions)
+        for (const k in f.portions) f.portions[k].visible = s.base === k
       if (f.steam)
         f.steam.forEach((m, i) => {
           const q = (t * 0.82 + i * 0.25) % 1
@@ -198,7 +390,10 @@ export function setup() {
           m.scale.setScalar(0.13 * Math.sin(q * Math.PI))
         })
     }
-    ocean(t)
+    visitor(g, t, dt)
+    customer(g, t)
+    restaurant.update(t)
+    ocean(t, g.level)
     renderer.render(scene, cam)
   }
 }
@@ -222,6 +417,7 @@ function lightScene(scene) {
   const fill = new T.DirectionalLight(0xdff7ff, 0.64)
   fill.position.set(5, 4, -5)
   scene.add(fill)
+  return sun
 }
 
 // Build once on first use. Same camera pitch, lighting, models and walk cycle as the game.
@@ -251,9 +447,14 @@ export function setupPreview(canvas) {
     })
     return { a, update: character(scene, type) }
   })
-  return (time, tilt) => {
+  return (time, tilt, speaker) => {
     actors.forEach(({ a, update }, i) => {
       a.step = time * 6 + i * 1.2
+      a.jaw = !speaker
+        ? null
+        : speaker.id === (i === 0 ? 'yier' : 'bubu')
+          ? speaker.jaw
+          : 0
       update(a, time, 1 / 60, tilt)
     })
     renderer.render(scene, camera)

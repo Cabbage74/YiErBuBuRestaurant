@@ -144,7 +144,8 @@ test('voice is opt-in, acts once on final text, and ignores stale channels and d
     Channel: class {},
     async invoke(method, args) {
       requests.push(method)
-      if (method === 'voice_available') return true
+      if (method === 'voice_available' || method === 'request_microphone')
+        return true
       if (method === 'classify') throw Error('model missing')
       if (method === 'listen') channels.push(args.events)
     },
@@ -360,7 +361,8 @@ test('real-time captions never dispatch, and a pending model result cannot act a
     {
       Channel: class {},
       async invoke(method, args) {
-        if (method === 'voice_available') return true
+        if (method === 'voice_available' || method === 'request_microphone')
+          return true
         if (method === 'listen') events = args.events
         if (method === 'classify') {
           calls.push(args.input)

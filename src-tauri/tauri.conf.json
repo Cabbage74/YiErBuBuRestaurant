@@ -25,6 +25,7 @@
   "bundle": {
     "active": true,
     "category": "Game",
+    "resources": ["assets/kitchen.gguf", "assets/QWEN-LICENSE.txt"],
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

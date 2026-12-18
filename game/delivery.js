@@ -2,7 +2,7 @@
 // passages connect the shelves, cutting boards, pots and serving counter.
 export const gap = 1.5
 const approachGap = 1.7
-function walkable(x, z) {
+export function walkable(x, z) {
   return (
     Math.abs(x) <= 6.75 &&
     Math.abs(z) <= 4.15 &&
@@ -10,15 +10,14 @@ function walkable(x, z) {
   )
 }
 function inAisle(a, b) {
+  // A waypoint can be reached one sub-pixel before its exact coordinate.
+  // Use the same margin here as in approach(), inside the collision bounds.
   if (a.x > b.x) return inAisle(b, a)
-  if (a.x >= 2.88 || b.x <= -2.88) return true
+  if (a.x >= 2.879 || b.x <= -2.879) return true
   const slope = (b.z - a.z) / (b.x - a.x || 1)
   const left = a.z + Math.max(0, -2.88 - a.x) * slope
   const right = b.z - Math.max(0, b.x - 2.88) * slope
-  return (
-    Math.min(left, right) >= 1.15 - 1e-9 ||
-    Math.max(left, right) <= -1.15 + 1e-9
-  )
+  return Math.min(left, right) >= 1.149 || Math.max(left, right) <= -1.149
 }
 function avoids(a, b, p, radius) {
   const dx = b.x - a.x,
@@ -173,13 +172,14 @@ export function yieldToPlayer(r, before, p, start, dt) {
 }
 
 function positions(s) {
+  if (s.id === 'player') return around(s, 1.74).filter((p) => inAisle(s, p))
   if (s.id === 'hatch') return [0.6, -1.5, 2.63].map((x) => ({ x, z: -4.15 }))
+  const side = Math.sign(s.x)
   if (s.id === 'bin')
     return [
-      { x: 6.75, z: 4.15 },
-      { x: 5.4, z: 4.15 },
+      { x: side * 6.75, z: 4.15 },
+      { x: side * 5.4, z: 4.15 },
     ]
-  const side = Math.sign(s.x)
   if (s.id.startsWith('board'))
     return [
       { x: side * 2.9, z: 0 },
@@ -191,6 +191,12 @@ function positions(s) {
 }
 function route(a, p, station, other) {
   const stops = positions(station)
+  if (!stops.length) return []
+  if (station.id === 'player')
+    stops.sort(
+      (b, c) =>
+        Math.hypot(b.x - a.x, b.z - a.z) - Math.hypot(c.x - a.x, c.z - a.z),
+    )
   const clear = (a, b) =>
     inAisle(a, b) &&
     avoids(a, b, p, gap) &&
@@ -230,7 +236,10 @@ export function approach(g, r, station, dt, go) {
     0,
     Math.abs(r.x - station.x) - (station.id === 'hatch' ? 1.1 : 0),
   )
-  if (Math.hypot(dx, r.z - station.z) < 1.98) {
+  if (
+    Math.hypot(dx, r.z - station.z) < 1.98 &&
+    (station.id !== 'player' || inAisle(r, station))
+  ) {
     r.trip = null
     r.a = Math.atan2(station.x - r.x, station.z - r.z)
     return true
@@ -255,13 +264,24 @@ export function approach(g, r, station, dt, go) {
   }
   if (
     trip?.id !== station.id ||
+    (station.id === 'player' &&
+      Math.hypot(station.x - trip.x, station.z - trip.z) > 0.55) ||
     !trip.path.length ||
     !avoids(r, trip.path[0], p, gap) ||
     !avoids(r, trip.path[0], other, 1.4)
   ) {
-    r.trip = { id: station.id, path: route(r, p, station, other) }
+    r.trip = {
+      id: station.id,
+      x: station.x,
+      z: station.z,
+      path: route(r, p, station, other),
+    }
   }
   const next = r.trip.path[0]
-  if (next && go(r, next.x, next.z, dt, 0.001)) r.trip.path.shift()
+  if (next && go(r, next.x, next.z, dt, 0.001)) {
+    r.x = next.x
+    r.z = next.z
+    r.trip.path.shift()
+  }
   return false
 }

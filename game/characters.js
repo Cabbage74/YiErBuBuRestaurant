@@ -1,9 +1,11 @@
 import * as T from 'three'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { group, ball, cyl, ring, pack, food } from './shapes.js'
+import { dresser } from './costumes.js'
 
-const ink = 0x412426,
-  fur = 0xdaa182,
-  white = 0xfffdfb,
+const ink = 0x432528,
+  fur = 0xdda581,
+  white = 0xfff8ec,
   skin = 0xffbe92,
   hair = 0x522b21,
   red = 0xe7412e
@@ -12,25 +14,62 @@ const sides = [-1, 1]
 // A thin, cocoa-coloured contour, including where the ears meet the silhouette.
 const outline = new T.MeshBasicMaterial({ color: 0x492827, side: T.BackSide })
 function finish(part, width = 0.019) {
+  // A full silhouette stroke is wider than the eyes of a frog badge, a
+  // stitch or the inside of an ear. Keep the merged draw call but use the
+  // size of each original detail for its outline.
+  const weights = []
+  if (width)
+    part.traverse((m) => {
+      if (!m.isMesh) return
+      const size =
+        m.geometry.type === 'SphereGeometry'
+          ? Math.min(m.scale.x, m.scale.y, m.scale.z)
+          : 1
+      weights.push([
+        m.geometry.attributes.position.count,
+        m.userData.stroke ?? Math.min(width, 0.17 * size),
+      ])
+    })
   pack(part)
   const mesh = part.children[0]
   mesh.material.onBeforeCompile = (shader) => {
+    if (shader.defines.FUR_CHEST) {
+      // A soft contact shadow under the chin replaces the bright sliver
+      // caused by the shadow-map bias at the intersection of the two meshes.
+      shader.vertexShader =
+        'varying float vChin;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\n vChin = smoothstep(0.53, 0.745, position.y);',
+        )
+      shader.fragmentShader = 'varying float vChin;\n' + shader.fragmentShader
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
-      'outgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.58);\n#include <opaque_fragment>',
+      `float velvet=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+       outgoingLight=mix(outgoingLight,diffuseColor.rgb,.32);
+       outgoingLight+=velvet*(.05+.07*max(normal.y,0.))*diffuseColor.rgb;
+       #ifdef FUR_CHEST
+        outgoingLight=mix(outgoingLight, diffuseColor.rgb*vec3(.63,.55,.56), vChin);
+       #endif
+       #include <opaque_fragment>`,
     )
   }
   if (!width) return
   const geo = mesh.geometry.clone(),
     pos = geo.attributes.position,
     n = geo.attributes.normal
-  for (let i = 0; i < pos.count; i++)
-    pos.setXYZ(
-      i,
-      pos.getX(i) + width * n.getX(i),
-      pos.getY(i) + width * n.getY(i),
-      pos.getZ(i) + width * n.getZ(i),
-    )
+  let i = 0
+  for (const [length, stroke] of weights) {
+    const end = i + length
+    for (; i < end; i++)
+      pos.setXYZ(
+        i,
+        pos.getX(i) + stroke * n.getX(i),
+        pos.getY(i) + stroke * n.getY(i),
+        pos.getZ(i) + stroke * n.getZ(i),
+      )
+  }
   part.add(new T.Mesh(geo, outline))
 }
 function line(parent, color, points, r) {
@@ -46,18 +85,18 @@ function line(parent, color, points, r) {
 function rounded(parent, coat, profile, depth = 1) {
   const curve = new T.SplineCurve(profile.map(([r, y]) => new T.Vector2(r, y)))
   const mesh = new T.Mesh(
-    new T.LatheGeometry(curve.getPoints(56), 64),
+    new T.LatheGeometry(curve.getPoints(36), 48),
     new T.MeshStandardMaterial({ color: coat }),
   )
   mesh.scale.z = depth
   parent.add(mesh)
   return mesh
 }
-function bearHead(head, yi, eyes) {
+function bearHead(head, yi, eyes, ears) {
   const coat = yi ? white : fur
   const shell = group(head)
   // Rounded temples, a little extra volume low on the cheeks, and a soft chin.
-  rounded(
+  const skull = rounded(
     shell,
     coat,
     [
@@ -79,20 +118,47 @@ function bearHead(head, yi, eyes) {
     ],
     0.925,
   )
+  head.userData.profile = skull.geometry.parameters.points
   for (const d of sides) {
-    const ear = group(shell, d * 0.536, 0.485, -0.058)
+    const ear = group(ears, d * 0.555, 0.492, -0.058)
     ear.rotation.y = d * 0.32
     ball(ear, yi ? ink : coat, 0, 0, 0, 0.163, 0.161, 0.129)
-    if (!yi) ball(ear, ink, 0, 0, 0.104, 0.109, 0.105, 0.048)
+    if (!yi)
+      ball(ear, ink, 0, 0, 0.096, 0.109, 0.105, 0.049).userData.stroke = 0
   }
+  finish(ears, 0.021)
   finish(shell, 0.026)
   const details = group(head)
   for (const d of sides) {
     const cheek = group(details, 0.585 * d, -0.309, 0.491)
     cheek.rotation.y = d * 0.805
-    ball(cheek, yi ? 0xffbcb9 : 0xffc575, 0, 0, 0, 0.211, 0.15, 0.043)
+    ball(cheek, yi ? 0xffaaa9 : 0xffbd69, 0, 0, 0, 0.211, 0.15, 0.043)
+    for (const dx of [-0.054, 0, 0.054])
+      ball(
+        cheek,
+        yi ? 0xf9898b : 0xf89d54,
+        dx,
+        -0.002,
+        0.042,
+        0.009,
+        0.036,
+        0.006,
+      ).rotation.z = -0.27
+    ball(
+      cheek,
+      yi ? 0xffd6cd : 0xffde94,
+      -0.059,
+      0.078,
+      0.036,
+      0.037,
+      0.014,
+      0.006,
+    )
     const eye = group(head, 0.306 * d, -0.081, 0.645)
-    ball(eye, ink, 0, 0, 0, 0.077, 0.078, 0.043)
+    eye.rotation.y = d * 0.288
+    ball(eye, 0x351d21, 0, 0, 0, 0.079, 0.087, 0.046)
+    ball(eye, 0xfffcf0, -0.018, 0.03, 0.041, 0.022, 0.022, 0.01)
+    ball(eye, 0xb8846a, 0.013, -0.047, 0.038, 0.021, 0.009, 0.006)
     finish(eye, 0)
     eyes.push(eye)
   }
@@ -148,9 +214,13 @@ function bearHead(head, yi, eyes) {
   finish(smile, 0)
   finish(open, 0)
   finish(details, 0)
-  return (happy) => {
-    smile.visible = !happy
-    open.visible = happy
+  return (happy, jaw) => {
+    const speaking = jaw != null
+    open.visible = speaking ? jaw > 0.105 : happy
+    smile.visible = !open.visible
+    // Scale around the upper lip so the double curve stays on the face.
+    open.scale.y = speaking ? 0.34 + 0.71 * jaw : 1
+    open.position.y = -0.108 * (1 - open.scale.y)
   }
 }
 
@@ -187,6 +257,9 @@ function satchel(suit, yi, belly) {
   bag.rotation.y = sign * 0.43
   bag.rotation.z = sign * 0.17
   ball(bag, color, 0, 0, 0, 0.292, 0.157, 0.106)
+  ball(bag, ink, 0, -0.026, 0.109, 0.044, 0.045, 0.017)
+  ball(bag, 0xffc550, 0, -0.026, 0.121, 0.033, 0.033, 0.016)
+  ball(bag, 0xfff4d2, -0.008, -0.014, 0.136, 0.009)
   line(
     bag,
     ink,
@@ -282,6 +355,38 @@ function chefHead(head, eyes) {
     )
   finish(hat, 0.014)
 }
+// The keepsake turns with the bear's paws in the photo booth.
+function keepsake(body, yi) {
+  const heart = group(body, 0, 0.507, 0.67)
+  const shape = new T.Shape()
+  shape.moveTo(0, 0.13)
+  shape.bezierCurveTo(-0.21, 0.383, -0.457, 0.047, 0, -0.225)
+  shape.bezierCurveTo(0.457, 0.047, 0.21, 0.383, 0, 0.13)
+  const fabric = new T.ExtrudeGeometry(shape, {
+    depth: 0.055,
+    bevelThickness: 0.072,
+    bevelSize: 0.053,
+    bevelSegments: 7,
+    curveSegments: 24,
+  })
+  // Weld the bevel before expanding the outline, or the normal of each
+  // individual triangle will pull the ink apart when seen up close.
+  fabric.deleteAttribute('normal')
+  fabric.deleteAttribute('uv')
+  const shell = mergeVertices(fabric)
+  shell.computeVertexNormals()
+  const cushion = new T.Mesh(
+    shell,
+    new T.MeshStandardMaterial({ color: yi ? 0xea3e58 : 0xff7174 }),
+  )
+  heart.add(cushion)
+  ball(heart, 0xffe8bf, -0.142, 0.12, 0.127, 0.05, 0.028, 0.009).rotation.z =
+    0.38
+  ball(heart, 0xffe8bf, -0.184, 0.062, 0.126, 0.015, 0.014, 0.007)
+  finish(heart, 0.014)
+  heart.visible = false
+  return heart
+}
 export function character(scene, type) {
   const chef = type === 0,
     yi = type === 1,
@@ -295,8 +400,13 @@ export function character(scene, type) {
   const eyes = [],
     arms = [],
     feet = []
-  const expression = chef ? chefHead(head, eyes) : bearHead(head, yi, eyes)
+  const ears = !chef && group(head)
+  if (ears) ears.name = 'round-ears'
+  const expression = chef
+    ? chefHead(head, eyes)
+    : bearHead(head, yi, eyes, ears)
   const suit = group(body)
+  let change
   if (chef) {
     ball(suit, white, 0, 0.59, 0, 0.407, 0.416, 0.346)
     ball(suit, 0x216087, 0, 0.396, 0, 0.439, 0.294, 0.374)
@@ -325,18 +435,21 @@ export function character(scene, type) {
       0.765,
     )
     ball(suit, coat, 0, 0.35, -0.497, 0.109)
-    satchel(suit, yi, belly)
+    const classic = group(body)
+    satchel(classic, yi, belly)
     if (yi) {
-      const bow = group(body)
+      const bow = group(classic)
       ball(bow, ink, 0, 0.844, 0, 0.477, 0.081, 0.392)
       for (const d of sides)
         ball(bow, ink, d * 0.067, 0.742, 0.432, 0.063, 0.1, 0.066).rotation.z =
           d * 0.47
       ball(bow, ink, 0, 0.798, 0.435, 0.073)
-      finish(bow, 0)
     }
+    finish(classic, 0.009)
+    change = dresser(head, body, classic, ears, yi, finish)
   }
   finish(suit, chef ? 0.019 : 0.021)
+  if (!chef) suit.children[0].material.defines.FUR_CHEST = 1
   for (const d of sides) {
     const leg = group(body, d * (chef ? 0.255 : 0.334), 0.124, 0.04)
     if (chef) ball(leg, hair, 0, 0, 0, 0.159, 0.13, 0.2)
@@ -361,29 +474,78 @@ export function character(scene, type) {
     arms.push(arm)
   }
   const hands = {}
-  for (const k of ['m', 't', 'ct', 'cm', 'st', 'sm'])
+  for (const k of ['m', 't', 'p', 'ct', 'cm', 'cp', 'st', 'sm', 'sp', 'sx'])
     hands[k] = pack(
       food(body, k, 0, chef ? 0.48 : 0.404, chef ? 0.679 : 0.743, 0.93),
     )
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let heart
   let yaw = 0
   return function update(a, time, dt, tilt = 0) {
+    anchor.visible = !a.hidden
+    if (a.hidden) return
+    const gifts = change?.(a.look)
     pivot.rotation.x = -0.43 * tilt
     headTilt.rotation.x = -0.37 * tilt
     headTilt.position.z = chef ? 0 : 0.238 * tilt
     anchor.position.set(a.x, 0, a.z)
-    yaw +=
-      Math.atan2(Math.sin(a.a - yaw), Math.cos(a.a - yaw)) *
-      (a.dodge
-        ? 1 - Math.exp(-dt * 16)
-        : a.moving && !chef
-          ? 1
-          : Math.min(dt * 17, 1))
-    body.rotation.y = head.rotation.y = yaw
+    if (a.portrait) yaw = a.a
+    else
+      yaw +=
+        Math.atan2(Math.sin(a.a - yaw), Math.cos(a.a - yaw)) *
+        (a.dodge
+          ? 1 - Math.exp(-dt * 16)
+          : a.moving && !chef
+            ? 1
+            : Math.min(dt * 17, 1))
+    const turn =
+      a.showOff > 0 && !a.cutting && !a.hand && !a.moving && !reduced.matches
+        ? a.showOff / 0.84
+        : 0
+    body.rotation.y = head.rotation.y =
+      yaw + (type === 1 ? -1 : 1) * (1 - Math.cos(Math.PI * turn)) * Math.PI
     const stride = a.moving ? Math.sin(a.step) : 0
-    expression?.(!!a.hand || (!a.cutting && (time + type * 1.1) % 6 < 3.5))
+    const holdingHeart = !chef && a.heartTime > 0 && !a.hand && !a.cutting
+    if (holdingHeart) {
+      heart ??= keepsake(body, yi)
+      const pulse =
+        reduced.matches || a.portrait ? 1 : 1 + 0.045 * Math.sin(time * 5)
+      heart.scale.setScalar(pulse * Math.min(1, a.heartTime * 5))
+    }
+    if (heart) heart.visible = holdingHeart
+    const carrying = gifts && a.souvenir && !holdingHeart
+    expression?.(
+      !carrying &&
+        (holdingHeart ||
+          !!a.hand ||
+          a.portrait ||
+          (!a.cutting && (time + type * 1.1) % 6 < 3.5)),
+      a.jaw,
+    )
     const bob = Math.sin(3.5 * time + type * 2)
     const chop = a.cutting ? Math.cos(a.cutting * 5 * Math.PI) : 0
-    pivot.position.y = 0.036 + Math.abs(stride) * 0.07
+    const cheering = a.cheer > 0 && !a.moving && !a.cutting && !a.hand
+    if (gifts) {
+      const d = yi ? 1 : -1
+      const { bag, cane } = gifts
+      if (carrying) {
+        bag.scale.setScalar(1)
+        bag.position.set(0, 0, 0)
+        cane.position.set(-d * 0.669, 0.074, 0.345)
+        cane.rotation.set(0, yi ? Math.PI : 0, 0)
+      } else {
+        bag.scale.setScalar(0.8)
+        bag.position.set(0, 0.106, -0.222)
+        cane.position.set(d * 0.613, 0.297, -0.543)
+        cane.rotation.set(-0.3, yi ? 0 : Math.PI, -0.387)
+      }
+    }
+    const jump = cheering ? Math.sin(Math.PI * Math.min(1, a.cheer / 0.75)) : 0
+    pivot.position.y =
+      0.036 +
+      Math.abs(stride) * 0.07 +
+      jump * 0.23 +
+      Math.sin(turn * Math.PI) * 0.176
     // Keep the chin resting against the shoulders throughout the chop cycle.
     headTilt.position.y = chef
       ? 1.333 + 0.016 * bob - 0.036 * chop
@@ -391,6 +553,7 @@ export function character(scene, type) {
     // A front-facing tilt reads more strongly than the same motion in profile.
     const towardCamera = !chef && a.moving ? Math.max(0, Math.cos(yaw)) : 0
     head.rotation.z = (0.057 * stride + 0.028 * bob) * (1 - 0.55 * towardCamera)
+    if (holdingHeart) head.rotation.z += yi ? -0.105 : 0.105
     for (let i = 0; i < 2; i++) {
       const k = i ? 1 : -1
       feet[i].position.z = 0.04 + stride * k * (chef ? 0.189 : 0.159)
@@ -405,7 +568,28 @@ export function character(scene, type) {
           ? -1.59
           : stride * k * 0.59 - (chef ? 0.1 : 0.267)
       arms[i].rotation.z = a.hand ? -k * 0.36 : k * (chef ? 0.172 : 0.205)
-      eyes[i].scale.y = (time + type * 0.72 + 0.6) % 3.6 < 0.14 ? 0.25 : 1
+      if (cheering) {
+        arms[i].rotation.z += k * jump * 2.27
+        arms[i].rotation.x = -jump * 0.53
+        head.rotation.z += jump * (type === 1 ? 0.06 : -0.06)
+      }
+      if (a.wave === k && !carrying) {
+        arms[i].rotation.z = k * (2.27 + 0.32 * Math.sin(8 * time))
+        arms[i].rotation.x = -0.37
+        head.rotation.z -= k * 0.071
+      }
+      if (carrying) {
+        arms[i].position.z = 0.229
+        arms[i].rotation.x = -0.623
+        arms[i].rotation.z = k * 0.231
+      }
+      if (holdingHeart) {
+        arms[i].position.z = 0.398
+        arms[i].rotation.x = -0.55
+        arms[i].rotation.z = -k * 0.908
+      }
+      eyes[i].scale.y =
+        !a.portrait && (time + type * 0.72 + 0.6) % 3.6 < 0.14 ? 0.25 : 1
     }
     for (const k in hands) hands[k].visible = k === a.hand
   }

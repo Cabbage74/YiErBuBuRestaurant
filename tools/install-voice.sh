@@ -5,6 +5,7 @@ if [[ "$(uname -sm)" != 'Darwin arm64' ]]; then
   echo "目前仅支持 Apple 芯片的 Mac" >&2
   exit 1
 fi
+bash "$(dirname "$0")/install-asr.sh"
 dest="$HOME/Library/Application Support/com.cabbage74.yierbuburestaurant/voice"
 mkdir -p "$dest"
 cd "$dest"

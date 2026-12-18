@@ -5,6 +5,7 @@ const { outputFiles } = await build({
   entryPoints: ['game/main.js'],
   bundle: true,
   minify: true,
+  loader: { '.mp3': 'base64' },
   write: false,
 })
 const license = ['assets/THREE-LICENSE.txt', 'assets/icons/LICENSE']
@@ -30,6 +31,15 @@ for (const file of readdirSync('game/assets/icons').filter((f) =>
     path,
     'data:image/svg+xml;base64,' +
       readFileSync('game/' + path).toString('base64'),
+  )
+}
+for (const file of readdirSync('game/assets').filter((f) =>
+  f.endsWith('.jpg'),
+)) {
+  const path = 'assets/' + file
+  html = html.replaceAll(
+    path,
+    'data:image/jpeg;base64,' + readFileSync('game/' + path).toString('base64'),
   )
 }
 if (
