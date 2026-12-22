@@ -265,6 +265,38 @@ function mic(g, model) {
   }
 }
 const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
+test('a distorted follow-up stop needs the same recent, explicitly assigned task', async (t) => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  for (const condition of [
+    '姑姑',
+    '姑公',
+    'different',
+    'late',
+    'new job',
+    'unrelated',
+  ]) {
+    const g = kitchen(0)
+    const v = mic(g, () => null)
+    await v.start()
+    v.send(
+      'utterance',
+      (condition === 'different' ? '一二' : '布布') + '你帮我切番茄',
+    )
+    await wait()
+    if (condition === 'new job') ask(g, '布布去拿蘑菇')
+    now += condition === 'late' ? 6500 : 4800
+    const name = condition === '姑公' ? condition : '姑姑'
+    v.send(
+      'utterance',
+      name + '你先别动' + (condition === 'unrelated' ? '这锅汤' : ''),
+    )
+    await wait()
+    assert.equal(!!g.bubu.stay, condition === name, condition)
+    assert.ok(!g.yier.stay)
+    v.stop()
+  }
+})
 test('a stop targets only the named bear, regardless of last job, distance or intent guess', () => {
   const cases = {
     bubu: [
@@ -530,6 +562,47 @@ test('granted permission starts a single listener after refocus, cancellation an
   window.dispatchEvent(new Event('focus'))
   await late
   assert.equal(opened, 1)
+  assert.equal(button.lastElementChild.textContent, '开启语音')
+})
+test('native focus may trail WebKit after approval, without reopening a cancelled mic', async (t) => {
+  const button = { lastElementChild: {}, setAttribute() {}, blur() {} }
+  const game = kitchen()
+  const attempts = []
+  let foreground = false
+  const core = {
+    Channel: class {},
+    async invoke(method, args) {
+      if (method === 'voice_available' || method === 'request_microphone')
+        return true
+      if (method === 'listen') {
+        attempts.push(args.events)
+        if (!foreground) throw 'window_unfocused'
+        args.events.onmessage(['ready', 'Paraformer'])
+      }
+    },
+  }
+  const stop = setupVoice(
+    core,
+    button,
+    () => {},
+    () => game,
+  )
+  t.after(stop)
+  await button.onclick()
+  assert.equal(attempts.length, 1)
+  assert.equal(button.lastElementChild.textContent, '正在开启')
+  foreground = true
+  await wait(105)
+  assert.equal(attempts.length, 2)
+  assert.notEqual(attempts[0], attempts[1])
+  assert.equal(button.lastElementChild.textContent, '正在听')
+  stop()
+  foreground = false
+  await button.onclick()
+  stop()
+  foreground = true
+  await wait(105)
+  assert.equal(attempts.length, 3)
   assert.equal(button.lastElementChild.textContent, '开启语音')
 })
 test('an end-of-speech prediction can save inference time, with no action until exact final confirmation', async () => {

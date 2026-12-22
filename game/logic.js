@@ -11,7 +11,7 @@ import {
   otherHalf,
   coordinate,
   unblock,
-  say,
+  offerLine,
 } from './team.js'
 export { owner, setJob, closestBear } from './team.js'
 export const chopSeconds = 1.6
@@ -59,7 +59,7 @@ export function newGame(level = classic) {
     paused: false,
     stay: false,
     role: 'support',
-    bubbleTime: 0,
+    call: null,
     cheer: 0,
     wait: 0,
     patrolZ: -1.86,
@@ -218,10 +218,7 @@ function serve(g, a) {
     g.passes++
     if (team.size === 3) {
       g.triples++
-      for (const b of g.bears) {
-        b.cheer = 0.88
-        say(b, b.id === 'yier' ? '三个人一起做的！' : '默契满分！')
-      }
+      for (const b of g.bears) b.cheer = 0.88
     }
   }
   a.helpers = null
@@ -231,22 +228,15 @@ function serve(g, a) {
   g.orders.push(kind)
   g.age.push(0)
   g.served++
-  g.lastServed = { kind, chef: a.id || 'player', left: g.left }
-  a.cheer = 0.74
-  if (a.id && pass !== 80)
-    say(
-      a,
-      g.combo >= 3
-        ? g.combo + ' 连送！'
-        : a.id === 'yier'
-          ? '趁热喝呀～'
-          : '下一碗！',
-      1.5,
-    )
-  else if (g.level.stars && g.combo >= 2) {
-    const buddy = g.bears.find((b) => !b.bubbleTime)
-    if (buddy) say(buddy, buddy.id === 'yier' ? '配合得真好！' : '好快！再来！')
+  g.lastServed = a.lastDelivery = {
+    kind,
+    chef: a.id || 'player',
+    left: g.left,
+    points: points + bonus,
+    helpers: [...team],
+    rush,
   }
+  a.cheer = 0.74
   g.score += points + bonus
   a.hand = ''
   g.events.push([
@@ -309,7 +299,7 @@ function collect(g, s, actor) {
     setJob(g, assigned, null, actor === assigned)
     assigned.resumeJob = resume
     assigned.followUp = next
-    if (actor === g.player) say(assigned, '你送这碗，我去帮忙！')
+    if (actor === g.player) offerLine(g, assigned, '你送这碗，我去帮忙！')
   }
   if (actor === g.player) {
     g.handRevision++
@@ -324,6 +314,7 @@ function startChop(g, s, chef) {
   const a = g[chef]
   a.moving = false
   s.item = a.hand
+  s.batch = (s.batch || 0) + 1
   s.keep = false
   a.hand = ''
   s.chef = chef
@@ -357,8 +348,9 @@ function advanceChop(g, s, dt) {
             a.name + '切好了' + names[ready] + '，来拿吧！',
             { id: a.id, cue: 'here' },
           ])
-        if (!a.job.auto || g.level.stars) say(a, names[ready] + '好啦！', 1.6)
+        const announce = !a.job.notify && (!a.job.auto || g.level.stars)
         a.job = null
+        if (announce) offerLine(g, a, names[ready] + '好啦！', 1.6)
       } else {
         a.hand = ready
         a.helpers = [a.id]
@@ -409,6 +401,7 @@ export function interact(g) {
     return
   } else if (s.id.startsWith('board') && !s.item && h.startsWith('c')) {
     s.item = h
+    s.batch = (s.batch || 0) + 1
     s.keep = false
     s.helpers = p.helpers
     p.helpers = null
@@ -553,8 +546,9 @@ function patrol(g, b, dt) {
 
 function work(g, b, dt) {
   const blocked = (message) => {
-    if (b.blocked !== message) say(b, message, 3)
+    if (b.blocked === message) return
     b.blocked = message
+    offerLine(g, b, message, 2)
   }
   const job = b.job,
     h = b.hand
@@ -587,7 +581,7 @@ function work(g, b, dt) {
       b.job = null
       b.trip = null
       b.stay = b.paused = !b.steps?.length
-      if (b.stay) say(b, '到啦，在这儿等你！')
+      if (b.stay) offerLine(g, b, '到啦，在这儿等你！')
       advancePlan(g, b, true)
     }
     return
@@ -605,7 +599,6 @@ function work(g, b, dt) {
       b.hand = ''
       b.helpers = null
       setJob(g, b, null, true)
-      say(b, '接好啦！')
       g.events.push([
         'pick',
         b.name + '递给你' + names[h],
@@ -617,7 +610,7 @@ function work(g, b, dt) {
   if (job?.type === 'take') {
     if (g.player.hand !== job.item || g.handRevision !== job.revision) {
       setJob(g, b, null)
-      say(b, '你换手啦，那我先去帮忙')
+      offerLine(g, b, '你换手啦，那我先去帮忙。')
       return
     }
     if (!h) {
@@ -632,7 +625,6 @@ function work(g, b, dt) {
         : mealJob(g, b, job.dish || job.kind, job.next, g.stations[job.pot])
       if (next && job.auto) next.auto = true
       setJob(g, b, next, true)
-      say(b, b.hand.startsWith('s') ? '热汤我来送！' : '交给我吧！')
       g.events.push([
         'pick',
         b.name + '接过了' + names[b.hand],
@@ -650,13 +642,13 @@ function work(g, b, dt) {
     const source = g[job.source]
     if (source.job !== job.waitingFor) {
       setJob(g, b, null)
-      say(b, '计划改了，我先帮忙')
+      offerLine(g, b, '计划改了，我先帮忙。')
     } else if (source.job.boiling) {
       const pot = source.job.pot
       setJob(g, source, null, true)
       g.stations[pot].keep = false
       setJob(g, b, { type: 'deliver', kind: job.kind, pot }, true)
-      say(source, '下锅啦！交给' + b.name)
+      offerLine(g, source, '下锅啦！交给' + b.name + '。')
     }
     return
   }
@@ -686,6 +678,7 @@ function work(g, b, dt) {
         }
       } else if (visit(board)) {
         board.item = h
+        board.batch = (board.batch || 0) + 1
         board.keep = false
         board.helpers = b.helpers
         b.helpers = null
@@ -752,8 +745,8 @@ function work(g, b, dt) {
       job.boiling = cook(g, pot, b)
       g.events.push(['simmer'])
       if (!job.boiling && job.auto && g.playerRole === 'prep') {
-        say(b, '双鲜还缺' + names['c' + otherHalf(pot.base)] + '！')
         b.job = null
+        offerLine(g, b, '双鲜还缺' + names['c' + otherHalf(pot.base)] + '！')
       } else if (!job.boiling) job.part = otherHalf(pot.base)
       else if (job.keep) pot.keep = true
       b.hand = ''
@@ -779,8 +772,9 @@ function work(g, b, dt) {
         other.job.kind === kind,
     )
     if (partner) {
-      if (!b.blocked) say(b, '等' + partner.name + '切好就下锅')
+      const waiting = !!b.blocked
       b.blocked = '等' + partner.name + '切菜'
+      if (!waiting) offerLine(g, b, '等' + partner.name + '切好就下锅。')
       return
     }
   }
@@ -849,7 +843,7 @@ function teammates(g, dt, start) {
       const next = b.followUp
       setJob(g, b, b.resumeJob)
       b.followUp = next
-      say(b, '锅空了，继续做' + names[b.job.kind] + '！')
+      offerLine(g, b, '锅空了，继续做' + names[b.job.kind] + '汤！')
       continue
     }
     if (!b.followUp) continue
@@ -859,7 +853,7 @@ function teammates(g, dt, start) {
   }
   // Leave the first bowl to the new chef. Still step out of the way.
   if (!g.learning) {
-    if (g.level.stars || g.directed) {
+    if (g.level.stars || g.directed || g.planNext) {
       g.planIn -= dt
       if (g.planIn <= 0) {
         coordinate(g)
@@ -935,7 +929,6 @@ export function tick(g, dt, x = 0, z = 0, dash = false) {
     g.mode = 'over'
     return
   }
-  for (const b of g.bears) b.bubbleTime = Math.max(0, b.bubbleTime - dt)
   for (const a of [g.player, ...g.bears])
     if (a.cheer > 0) a.cheer = Math.max(0, a.cheer - dt)
   g.handAge = g.lastRevision === g.handRevision ? g.handAge + dt : 0
@@ -992,8 +985,6 @@ export function tick(g, dt, x = 0, z = 0, dash = false) {
         'express',
         '海鸥加急 · ' + names['s' + kind] + ' 限时加 60 分！',
       ])
-      const b = g.bears.find((a) => !a.bubbleTime && !a.paused)
-      if (b) say(b, '海鸥要喝' + names['s' + kind] + '！')
     }
   }
   if (g.streakLeft > 0) {

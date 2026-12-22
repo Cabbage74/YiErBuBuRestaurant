@@ -326,7 +326,9 @@ export function sea(scene) {
     return g
   }
   let last, current
-  return (t, level) => {
+  draw.reef = reef
+  return draw
+  function draw(t, level) {
     if (level !== last) {
       last = level
       const i = Math.max(0, levels.indexOf(level))

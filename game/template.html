@@ -49,6 +49,22 @@
           /></svg
         ><strong>开始营业</strong>
       </button>
+      <button id="nightBay">
+        <svg viewBox="0 0 32 31" aria-hidden="true">
+          <path
+            d="M14 3a13 13 0 1 0 14 15C16 23 9 14 14 3"
+            fill="#ffda69"
+            stroke="#734323"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          <path
+            d="m23 1 2.1 6L31 9l-5.9 2.1L23 17l-2.1-5.9L15 9l5.9-2z"
+            fill="#fffada"
+          />
+        </svg>
+        星灯湾夜话
+      </button>
       <div class="side-actions">
         <button id="voyage">
           <svg
@@ -88,19 +104,72 @@
       <div id="progress"></div>
     </main>
     <aside id="friends" aria-label="和小熊打招呼">
-      <button data-friend="yier" aria-label="和一二打招呼">
+      <button data-friend="yier" aria-label="和一二打招呼" title="和一二打招呼">
         <span id="meet-yier" class="bubble" hidden></span>
       </button>
-      <button data-friend="bubu" aria-label="和布布打招呼">
+      <button data-friend="bubu" aria-label="和布布打招呼" title="和布布打招呼">
         <span id="meet-bubu" class="bubble brown" hidden></span>
       </button>
     </aside>
+    <section id="pier" aria-label="星灯湾夜话">
+      <div class="pier-top">
+        <button id="pierExit" aria-label="回首页" title="回首页 (Esc)">
+          ‹
+        </button>
+        <div>
+          <h2>星灯湾</h2>
+          <span id="bayStatus">今晚一起看海</span>
+        </div>
+      </div>
+      <button id="teaYier" data-tea="yier" aria-label="听听一二的故事"></button>
+      <button id="teaBubu" data-tea="bubu" aria-label="问问布布的心愿"></button>
+      <div id="teaMenu">
+        <button id="story"><span aria-hidden="true">☾</span> 讲个故事</button>
+        <button id="wish"><span aria-hidden="true">✧</span> 放盏灯</button>
+        <button id="musicGame">
+          <span aria-hidden="true">♫</span> 星星合奏
+        </button>
+        <button id="diary">
+          <svg viewBox="0 0 28 28" aria-hidden="true">
+            <path
+              d="M4 3q5-2 10 1 5-3 10-1v20q-5-2-10 1-5-3-10-1z"
+              fill="#ffefb0"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M14 4v20M7 8h4m-4 5h4m6-5h4m-4 5h4"
+              stroke="currentColor"
+              stroke-width="1.6"
+            />
+          </svg>
+          小本子
+        </button>
+      </div>
+      <div id="chimes" hidden>
+        <p id="rhythm" aria-live="polite"></p>
+        <div>
+          <button id="again" title="再听一次">重听</button>
+          <button data-note="0"><kbd>A</kbd> 哆</button>
+          <button data-note="1"><kbd>S</kbd> 咪</button>
+          <button data-note="2"><kbd>D</kbd> 嗦</button>
+          <button id="quitMusic">结束</button>
+        </div>
+      </div>
+    </section>
     <aside id="mission">
       <button id="objective" title="查看本关目标"></button>
       <div id="combo" hidden></div>
     </aside>
     <header>
-      <div id="orders"></div>
+      <div id="tickets">
+        <div id="orders"></div>
+        <div id="duties" aria-label="队友分工">
+          <span><b>一二</b><span id="work-yier"></span></span>
+          <span><b>布布</b><span id="work-bubu"></span></span>
+        </div>
+      </div>
       <div id="stats">
         <button id="wallet" aria-label="金币与衣橱"></button>
         <div id="readout">
@@ -113,6 +182,24 @@
             >
           </div>
         </div>
+        <button
+          id="write"
+          hidden
+          aria-label="递纸条"
+          title="给伙伴递张纸条 (T)"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.1"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4 15-1 6 6-1L21 8q2-2-1-5t-5 0ZM13 6l5 5M4 15l5 5" />
+          </svg>
+        </button>
         <button id="voice" hidden aria-pressed="false">
           <svg
             viewBox="0 0 24 24"
@@ -125,6 +212,9 @@
             <rect x="9" y="2" width="6" height="13" rx="3" />
             <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6" />
           </svg>
+          <span class="micLevel" aria-hidden="true"
+            ><i></i><i></i><i></i><i></i
+          ></span>
           <span>开启语音</span>
         </button>
         <button id="sound" title="声音 (M)">
@@ -162,6 +252,40 @@
     <div id="speech" hidden>
       <span></span><strong aria-live="polite"></strong>
     </div>
+    <div id="words" hidden role="status"><em></em><span></span></div>
+    <form id="note" hidden>
+      <input
+        id="message"
+        type="text"
+        maxlength="176"
+        placeholder="给一二或布布留句话…"
+        aria-label="纸条内容"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+      />
+      <button type="submit">递给小熊</button>
+      <button type="button" id="dismiss" aria-label="收起纸条">×</button>
+    </form>
+    <dialog id="journal" aria-labelledby="bookTitle">
+      <button id="closeBook" aria-label="合上小本子">×</button>
+      <h2 id="bookTitle">海湾小本子</h2>
+      <p id="recap"></p>
+      <div class="pages">
+        <section>
+          <h3>一二</h3>
+          <ul id="yierNotes"></ul>
+        </section>
+        <section>
+          <h3>布布</h3>
+          <ul id="bubuNotes"></ul>
+        </section>
+      </div>
+      <p>
+        说「一二，记住我家猫叫年糕」就能写下一条。没点名时，两只熊都会记下。每只只保留最近
+        12 条，存在这台设备上。
+      </p>
+    </dialog>
     <footer id="prompt">
       <span id="move"><kbd>WASD</kbd> 移动</span>
       <span id="action"><kbd>空格</kbd> <strong>互动</strong></span>
@@ -204,6 +328,15 @@
         <label><input id="music" type="checkbox" /> 海湾小曲</label
         ><label><input type="checkbox" id="talk" checked /> 小熊说话</label
         ><label><input type="checkbox" id="chat" checked /> 队友气泡</label>
+      </div>
+      <div id="localMode" hidden>
+        <div>
+          <strong id="agentMode"></strong>
+          <label id="dubbingSwitch"
+            ><input id="dubbing" type="checkbox" /> 动态配音</label
+          >
+        </div>
+        <p id="engineNote"></p>
       </div>
       <div class="buttons">
         <button id="defaults">角度复位</button>
@@ -251,6 +384,7 @@
           <button id="souvenir" hidden>保存合影明信片</button
           ><button id="prize" hidden>逛衣橱</button>
         </div>
+        <button id="afterHours" hidden>去星灯湾坐坐　›</button>
         <div class="buttons">
           <button id="freePlay" hidden>自由营业</button>
           <button id="home">回首页</button>

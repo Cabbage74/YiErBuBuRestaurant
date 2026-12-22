@@ -20,7 +20,12 @@ fn build_voice() {
     println!("cargo:rerun-if-changed=src/Voice.swift");
     println!("cargo:rerun-if-changed=Info.plist");
     let sdk_version = xcrun(&["--show-sdk-version"]);
-    let major = sdk_version.split('.').next().unwrap().parse::<u32>().unwrap_or(0);
+    let major = sdk_version
+        .split('.')
+        .next()
+        .unwrap()
+        .parse::<u32>()
+        .unwrap_or(0);
     if major < 26 {
         println!("cargo:warning=Building without voice commands (requires macOS SDK 26)");
         return;

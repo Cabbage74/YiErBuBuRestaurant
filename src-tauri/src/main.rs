@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(voice)]
-mod voice;
-#[cfg(voice)]
 mod model;
+#[cfg(voice)]
+mod synthesis;
+#[cfg(voice)]
+mod voice;
 
 // The only export is a small PNG with an app-generated, non-overwriting name.
 #[tauri::command]
@@ -47,9 +49,15 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             save_postcard,
             model::classify,
+            model::local_models,
+            model::think,
+            synthesis::synthesize,
+            synthesis::interrupt_speech,
+            synthesis::unload_speech,
             voice::voice_available,
             voice::request_microphone,
             voice::listen,
+            voice::playback_reference,
             voice::stop_listening
         ])
         .on_window_event(|_, event| {
@@ -66,6 +74,7 @@ fn main() {
             #[cfg(voice)]
             if matches!(_event, tauri::RunEvent::Exit) {
                 model::shutdown();
+                synthesis::shutdown();
             }
         });
 }

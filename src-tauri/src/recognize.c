@@ -5,7 +5,9 @@
 #include <unistd.h>
 #include <sherpa-onnx/c-api/c-api.h>
 
-enum { rate = 16000, frame = 512, history = rate * 10 };
+// Keep the full VAD utterance plus its consonant lead-in. Never act on a
+// truncated tail (it may contain a correction or a negation).
+enum { rate = 16000, frame = 512, history = rate * 25 };
 static float recent[history];
 
 // The general dictation model often writes 不不 or 第二. Decode the onset
@@ -87,7 +89,7 @@ int main(void) {
     config.silero_vad.window_size = frame;
     config.silero_vad.threshold = 0.45f;
     config.silero_vad.min_speech_duration = 0.12f;
-    config.silero_vad.min_silence_duration = 0.28f;
+    config.silero_vad.min_silence_duration = 0.224f;
     config.silero_vad.max_speech_duration = 24;
     const SherpaOnnxVoiceActivityDetector *vad = SherpaOnnxCreateVoiceActivityDetector(&config, 30);
     if (!vad) return 1;
@@ -96,10 +98,20 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     puts("ready");
     float buffer[frame];
-    int size = 0, preview = 0, quiet = 0, overflow = 0, checked = 0;
+    int size = 0, preview = 0, quiet = 0, overflow = 0, checked = 0, speaking = 0;
+    int discard = 0;
     float peak = 0;
     while (fread(buffer, sizeof(float), frame, stdin) == frame) {
         SherpaOnnxVoiceActivityDetectorAcceptWaveform(vad, buffer, frame);
+        // Silero can end a segment solely because it hit the time cap.
+        // Do not interpret its tail as a fresh, possibly negated command.
+        if (discard) {
+            if (!SherpaOnnxVoiceActivityDetectorEmpty(vad))
+                SherpaOnnxVoiceActivityDetectorPop(vad);
+            if (SherpaOnnxVoiceActivityDetectorDetected(vad)) discard = 10;
+            else if (!--discard) SherpaOnnxVoiceActivityDetectorReset(vad);
+            continue;
+        }
         // Keep the beginning of short names, including low energy consonants.
         if (size + frame <= history) {
             memcpy(recent + size, buffer, sizeof(buffer));
@@ -107,7 +119,10 @@ int main(void) {
         } else overflow = 1;
         if (!SherpaOnnxVoiceActivityDetectorEmpty(vad)) {
             // A truncated request could lose a negation at its end.
-            if (overflow) puts("long");
+            if (overflow || size >= rate * 24) {
+                puts("long");
+                discard = 10;
+            }
             else {
                 // Determine the boundary with the full silence window, but
                 // don't invite the decoder to fill a long tail with words.
@@ -118,9 +133,13 @@ int main(void) {
                 decode(recognizer, recent, size - trim * frame, 'F');
             }
             SherpaOnnxVoiceActivityDetectorPop(vad);
-            preview = size = quiet = overflow = checked = 0;
+            preview = size = quiet = overflow = checked = speaking = 0;
             peak = 0;
         } else if (SherpaOnnxVoiceActivityDetectorDetected(vad)) {
+            if (!speaking) {
+                puts("begin");
+                speaking = 1;
+            }
             // A short dip in energy can overlap intent inference with the
             // VAD's remaining silence window. D is speculative, never final.
             float power = 0;
@@ -134,10 +153,12 @@ int main(void) {
                 onset(phones, recent, size);
                 checked = 1;
             }
-            if (!overflow && quiet == 4 && size >= 20 * frame) {
+            // Keep the cost of long conversational phrases bounded. Early
+            // drafts are only useful for short orders.
+            if (!overflow && size < 6 * rate && quiet == 4 && size >= 20 * frame) {
                 decode(recognizer, recent, size, 'D');
                 preview = size;
-            } else if (!overflow && size - preview >= 14 * frame) {
+            } else if (!overflow && size - preview >= (size < rate * 4 ? 14 : size < rate * 9 ? 28 : 50) * frame) {
                 decode(recognizer, recent, size, 'P');
                 preview = size;
             }

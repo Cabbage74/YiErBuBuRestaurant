@@ -13,7 +13,6 @@ import {
   owner,
   priorities,
   resumeWork,
-  say,
   setJob,
   shareShift,
   suitable,
@@ -365,7 +364,6 @@ function run(g, b, goal, at, speak) {
         : place === '我身边'
           ? '来你身边'
           : '去' + place + '等你'
-      say(b, '好，我' + text + '！')
       return speak(b, 'onit', b.name + text)
     }
     case '比心':
@@ -373,7 +371,6 @@ function run(g, b, goal, at, speak) {
       const heart = type === '比心'
       if (heart) b.heartTime = 2.2
       else b.cheer = 0.9
-      say(b, heart ? '送你一颗心 ♥' : '你好呀！')
       return speak(
         b,
         heart ? 'heart' : 'hello',
@@ -382,7 +379,6 @@ function run(g, b, goal, at, speak) {
     }
     case '停住':
       waitHere(g, b)
-      say(b, '好，我不动啦！')
       return speak(b, 'freeze', b.name + '在原地等你')
     case '继续':
       resumeWork(g, b)

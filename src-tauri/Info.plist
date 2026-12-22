@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>开启语音指挥后，在本机识别「布布，帮我送汤」等口令。游戏不会保存录音。</string>
+  <string>开启语音后，在这台 Mac 上听懂你和小熊的聊天与厨房指令。游戏不会保存录音。</string>
 </dict>
 </plist>

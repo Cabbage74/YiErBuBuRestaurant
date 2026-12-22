@@ -486,7 +486,11 @@ export function character(scene, type) {
     if (a.hidden) return
     const gifts = change?.(a.look)
     pivot.rotation.x = -0.43 * tilt
-    headTilt.rotation.x = -0.37 * tilt
+    headTilt.rotation.x =
+      -0.37 * tilt -
+      0.24 * (a.lookUp || 0) +
+      (a.listen ? 0.054 * Math.sin(time * 4.3) : 0) +
+      Math.abs(a.playNote || 0) * 0.09
     headTilt.position.z = chef ? 0 : 0.238 * tilt
     anchor.position.set(a.x, 0, a.z)
     if (a.portrait) yaw = a.a
@@ -577,6 +581,11 @@ export function character(scene, type) {
         arms[i].rotation.z = k * (2.27 + 0.32 * Math.sin(8 * time))
         arms[i].rotation.x = -0.37
         head.rotation.z -= k * 0.071
+      }
+      if (a.playNote * k > 0) {
+        arms[i].rotation.x = -1.61 * a.playNote * k
+        arms[i].rotation.z = k * 0.51
+        head.rotation.z += 0.105 * a.playNote
       }
       if (carrying) {
         arms[i].position.z = 0.229

@@ -5,6 +5,7 @@ import { group, ball, cyl, box, ring, pack, food, tau } from './shapes.js'
 import { buoy, plant } from './island.js'
 import { levels, objective } from './levels.js'
 import { winterDisplay } from './winter.js'
+import { teaPier } from './pier.js'
 
 const cream = 0xfff3d1,
   cherry = 0xe84c36,
@@ -225,7 +226,7 @@ function fireworks(scene) {
     [1, 0.26, 0.39],
     [0.22, 0.9, 0.83],
   ]
-  return (active, t, portrait, unit) => {
+  return (active, t, portrait, unit, pier = false) => {
     burst.visible = active
     if (!active) return
     let n = 0
@@ -233,8 +234,10 @@ function fireworks(scene) {
       const time = portrait
         ? [0.67, 0.69, 0.63][i]
         : (t + 0.42 + i * 1.17) % 3.5
-      const x = (i - 1) * (portrait ? 3.925 : 3.23),
-        y = (portrait ? 3.94 : 3.988) + (portrait ? 0.45 : 0.176) * (i % 2)
+      const x = (i - 1) * (pier ? 3.95 : portrait ? 3.925 : 3.23),
+        y =
+          (pier ? 2.0 : portrait ? 3.94 : 3.988) +
+          (pier ? 0.17 : portrait ? 0.45 : 0.176) * (i % 2)
       for (let j = 0; j < rays; j++) {
         const a = (tau * j) / rays
         const heart = i === 1
@@ -254,7 +257,8 @@ function fireworks(scene) {
             ? 1
             : (j % 3 === 1 ? 0.52 : j % 3 === 0 ? 1 : 0.78) +
               0.06 * Math.sin(j * 31.7)
-          const r = (1 - Math.exp(-age * 3.8)) * (portrait ? 0.63 : 1) * radius
+          const r =
+            (1 - Math.exp(-age * 3.8)) * (portrait || pier ? 0.63 : 1) * radius
           const light =
             Math.max(0, 1 - age / 1.52) *
             (1 - k / trail) *
@@ -286,7 +290,7 @@ function backdrop(scene) {
       return texture
     },
   )
-  return (dark, aspect, holiday) => {
+  function paint(dark, aspect, holiday) {
     const bg =
       holiday && skies[2].image ? skies[2] : skies[dark || holiday ? 1 : 0]
     bg.repeat.set(Math.min(1, (aspect * 9) / 16), Math.min(1, 16 / 9 / aspect))
@@ -294,6 +298,8 @@ function backdrop(scene) {
     bg.offset.x = holiday ? (1 - bg.repeat.x) / 2 : 0
     scene.background = bg
   }
+  paint.moon = skies[1]
+  return paint
 }
 function wake(scene) {
   const shader = new T.ShaderMaterial({
@@ -342,7 +348,7 @@ export function harbor(lightScene) {
   const display = fireworks(scene)
   const paint = backdrop(scene)
   const swell = wake(scene)
-  let winter
+  let winter, evening
   shop(dock)
   dais(platform)
   const sparkles = Array.from({ length: 17 }, (_, i) => {
@@ -385,7 +391,19 @@ export function harbor(lightScene) {
   })
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   let theme
-  return function draw(renderer, rigs, actors, t, dt, title, g, wardrobe) {
+  draw.prepare = (renderer) => {
+    if (evening) return
+    evening = teaPier(frame, cord)
+    evening(null, true)
+    if (paint.moon.image) renderer.initTexture(paint.moon)
+    renderer.compileAsync(scene, cam)
+  }
+  return draw
+  function draw(renderer, rigs, actors, t, dt, title, g, wardrobe) {
+    const pier = title === 'pier'
+    const bay = pier ? g.bay : null
+    if (pier) evening ??= teaPier(frame, cord)
+    evening?.(bay, reduced.matches)
     const avatar = title === 'avatar'
     const dressing = title === 'wardrobe' || avatar
     const portrait = title === 'photo' || avatar
@@ -402,7 +420,8 @@ export function harbor(lightScene) {
     const festiveShop =
       (title === 'home' || title === 'festival') && wardrobe.festiveShop
     const snowy = holiday || festiveShop
-    const dark = !snowy && (!!level?.night || (dressing && wardrobe.night))
+    const dark =
+      !snowy && (pier || !!level?.night || (dressing && wardrobe.night))
     const lighting = snowy ? 'winter' : dark
     if (lighting !== theme) {
       theme = lighting
@@ -411,29 +430,33 @@ export function harbor(lightScene) {
       light.intensity = snowy ? 1.63 : dark ? 1.76 : 2.04
     }
     const aspect = avatar ? 1 : portrait ? 928 / 670 : innerWidth / innerHeight
-    const width = avatar
-      ? solo
-        ? holiday
-          ? 5.31
-          : 5.15
-        : holiday
-          ? 8.36
-          : 6.31
-      : portrait
-        ? 10.08
-        : Math.max(14.64, aspect * 7.78)
-    const center = portrait ? 0 : -width * (dressing ? 0.209 : 0.227)
-    const y = avatar
-      ? solo
-        ? holiday
-          ? 2.035
-          : 2.16
-        : 2.04
-      : portrait
-        ? 1.97
-        : dressing
-          ? 1.64
-          : 1.68
+    const width = pier
+      ? Math.max(8.54, aspect * 6.05)
+      : avatar
+        ? solo
+          ? holiday
+            ? 5.31
+            : 5.15
+          : holiday
+            ? 8.36
+            : 6.31
+        : portrait
+          ? 10.08
+          : Math.max(14.64, aspect * 7.78)
+    const center = portrait || pier ? 0 : -width * (dressing ? 0.209 : 0.227)
+    const y = pier
+      ? 1.53
+      : avatar
+        ? solo
+          ? holiday
+            ? 2.035
+            : 2.16
+          : 2.04
+        : portrait
+          ? 1.97
+          : dressing
+            ? 1.64
+            : 1.68
     cam.position.set(center, (dressing ? 5.56 : 7.26) + y, 26)
     cam.lookAt(center, y, 0)
     cam.left = -width / 2
@@ -454,25 +477,38 @@ export function harbor(lightScene) {
       wardrobe,
       still,
     )
-    const final =
-      level === levels[5] &&
-      (title === 'festival' || objective(g.level, g).stars > 0)
+    const final = pier
+      ? bay.celebration > 0 && bay.celebration < 3.5
+      : level === levels[5] &&
+        (title === 'festival' || objective(g.level, g).stars > 0)
     display(
       final && (portrait || !reduced.matches),
-      t,
+      pier ? 3.5 - bay.celebration : t,
       portrait,
       (portrait ? 1392 : renderer.domElement.width) / width,
+      pier,
     )
     swell(still ? 0 : t, dark || festiveShop, !dressing, holiday, solo)
-    dock.visible = !dressing
+    dock.visible = !dressing && !pier
     platform.visible = dressing && !holiday
     frame.position.y =
       reduced.matches || portrait ? 0 : 0.043 * Math.sin(t * 1.75)
     frame.rotation.z =
       reduced.matches || portrait ? 0 : 0.009 * Math.sin(t * 1.42)
     if (rigs.parent !== frame) frame.add(rigs)
-    const scale = dressing ? (holiday && !portrait ? 1.475 : 1.63) : 1.116
+    const scale = pier
+      ? Object.values(looks).some((x) =>
+          ['dream', 'star', 'winter', 'noel'].includes(x),
+        )
+        ? 1.17
+        : 1.3
+      : dressing
+        ? holiday && !portrait
+          ? 1.475
+          : 1.63
+        : 1.116
     rigs.scale.setScalar(scale)
+    rigs.position.y = pier ? 0.052 : 0
     const gap = holiday
       ? 1.043 +
         0.268 * T.MathUtils.smoothstep(-Math.cos(wardrobe.yaw), -0.15, 1)
@@ -482,32 +518,42 @@ export function harbor(lightScene) {
           : 0)
     for (let i = 0; i < 3; i++) {
       const side = [0, -1, 1][i] * (holiday ? -1 : 1)
-      const hidden =
-        dressing &&
-        (!i || (solo && wardrobe.who !== (i === 1 ? 'yier' : 'bubu')))
-      const x = solo ? 0 : side * (dressing ? gap : 1.47),
-        z = dressing ? 0 : i ? 0.29 : 0.42
-      const yaw = dressing
-        ? wardrobe.yaw - side * (holiday ? 0.035 : 0.126)
-        : -side * 0.145 + 0.069 * Math.sin(t * 1.4 + i)
+      const hidden = pier
+        ? !i
+        : dressing &&
+          (!i || (solo && wardrobe.who !== (i === 1 ? 'yier' : 'bubu')))
+      const x = solo ? 0 : side * (pier ? 0.923 : dressing ? gap : 1.47),
+        z = pier ? -0.283 : dressing ? 0 : i ? 0.29 : 0.42
       const bear = i ? g.bears[i - 1] : null
+      const playing = bay?.actor === bear?.id && pier && bay.flash > 0
+      const attending = pier && g.speaker && g.speaker !== bear?.id
+      const yaw = pier
+        ? -side * (attending ? 0.493 : 0.117) + 0.053 * Math.sin(t * 1.34 + i)
+        : dressing
+          ? wardrobe.yaw - side * (holiday ? 0.035 : 0.126)
+          : -side * 0.145 + 0.069 * Math.sin(t * 1.4 + i)
       const greeting =
         !dressing && !portrait && title !== 'over' && bear?.greeting > 0
-      const heartTime =
-        dressing && wardrobe.heart
+      const heartTime = pier
+        ? bear?.heartTime
+        : dressing && wardrobe.heart
           ? 1
           : greeting && bear.offerHeart
             ? bear.greeting
             : 0
       const wave = heartTime
         ? 0
-        : dressing
-          ? side * (portrait || wardrobe.happy > 0 ? 1 : 0)
-          : !reduced.matches &&
-              !portrait &&
-              (greeting || (t + 6 - i * 1.55) % 8 < 1.58)
+        : pier
+          ? greeting || (!still && bay.time < 1.56 && bay.time > 0.27 * (i - 1))
             ? side
             : 0
+          : dressing
+            ? side * (portrait || wardrobe.happy > 0 ? 1 : 0)
+            : !reduced.matches &&
+                !portrait &&
+                (greeting || (t + 6 - i * 1.55) % 8 < 1.58)
+              ? side
+              : 0
       actors[i](
         {
           x,
@@ -522,7 +568,26 @@ export function harbor(lightScene) {
           souvenir: dressing,
           heartTime,
           wave,
-          cheer: 0,
+          cheer: pier ? bear?.cheer : 0,
+          playNote:
+            playing && !still
+              ? -side * Math.sin((Math.PI * bay.flash) / 0.43)
+              : 0,
+          lookUp:
+            pier && !still
+              ? bay.meteor > 0
+                ? Math.sin((Math.PI * bay.meteor) / 2.4)
+                : bay.lights.length
+                  ? Math.max(
+                      0,
+                      Math.sin(
+                        Math.PI *
+                          Math.min(1, (bay.time - bay.lights.at(-1).start) / 6),
+                      ),
+                    )
+                  : 0
+              : 0,
+          listen: attending && !still,
         },
         t,
         dt,
@@ -530,11 +595,11 @@ export function harbor(lightScene) {
       )
       feet[i].visible = !hidden
       feet[i].scale.set(0.65 * scale, 0.009, 0.397 * scale)
-      feet[i].position.set(x * scale, 0.017, z * scale)
+      feet[i].position.set(x * scale, pier ? 0.066 : 0.017, z * scale)
     }
     steam.forEach((m, i) => {
       const q = (t * 0.92 + i * 0.314) % 1
-      m.visible = !dressing
+      m.visible = !dressing && !pier
       m.position.set(
         ((i % 3) - 1) * 0.94 + 0.08 * Math.sin(i + t * 3),
         0.415 + q * 0.49,
@@ -543,7 +608,7 @@ export function harbor(lightScene) {
       m.scale.setScalar(Math.sin(Math.PI * q) * 0.059)
     })
     sparkles.forEach((s, i) => {
-      s.visible = !snowy
+      s.visible = !snowy && !pier
       s.scale.setScalar(Math.max(0, Math.sin((i + 1) * 2.118 + t * 2.3)) ** 5)
     })
     if (!portrait) return renderer.render(scene, cam)

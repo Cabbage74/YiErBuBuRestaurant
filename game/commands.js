@@ -16,7 +16,6 @@ import {
   mealJob,
   suitable,
   priorities,
-  say,
 } from './team.js'
 import {
   normalize,
@@ -200,10 +199,7 @@ export function instruction(g, text) {
     // Staying put is different from cancelling a task. Release the station
     // but keep what's in the bear's paws until the player calls them back.
     if (!observe && standStill(words)) {
-      for (const b of who) {
-        waitHere(g, b)
-        say(b, '好，我不动啦！')
-      }
+      for (const b of who) waitHere(g, b)
       if (who.length === 1) g.lastBear = who[0].id
       return speak(
         who,
@@ -300,10 +296,7 @@ export function instruction(g, text) {
           chat,
         )
       ) {
-        for (const b of who) {
-          b.heartTime = 2.2
-          say(b, '我也喜欢你 ♥')
-        }
+        for (const b of who) b.heartTime = 2.2
         return speak(who, 'love', '我们也喜欢你呀！')
       }
     }
@@ -480,10 +473,7 @@ export function instruction(g, text) {
       }
       if ((!named.length && !both) || /不|没有|刚才|为什么|怎么/.test(words))
         return
-      for (const c of who) {
-        c.heartTime = 2.2
-        say(c, c.id === 'yier' ? '送你一颗心 ♥' : '接住啦 ♥')
-      }
+      for (const c of who) c.heartTime = 2.2
       speak(who, 'heart')
       return who.length === 2 ? '两颗心都给你！' : who[0].name + '给你比心啦！'
     }
@@ -492,10 +482,7 @@ export function instruction(g, text) {
       (/(加油|好棒|真棒|谢谢|辛苦啦|好可爱|好厉害|爱你)/.test(words) &&
         !/(切|做|煮|送|拿)/.test(words))
     ) {
-      for (const c of who) {
-        say(c, c.id === 'yier' ? '嘿嘿，有你真好！' : '好耶！干劲满满！')
-        c.cheer = 0.75
-      }
+      for (const c of who) c.cheer = 0.75
       return speak(
         who,
         /爱你|喜欢你/.test(words) ? 'love' : 'thanks',
@@ -614,10 +601,7 @@ export function instruction(g, text) {
         const team =
           both || named.length ? who : g.bears.filter((a) => a.paused)
         if (!team.length) return '大家都在忙啦'
-        for (const a of team) {
-          resumeWork(g, a)
-          say(a, '好，继续！')
-        }
+        for (const a of team) resumeWork(g, a)
         g.planIn = 0
         return speak(
           team,
@@ -904,7 +888,6 @@ export function instruction(g, text) {
             source: source.id,
             waitingFor: source.job,
           })
-          say(b, '等' + source.name + '煮好，我来送！')
           speak(b, 'relay')
           return b.name + '会接力送' + names['s' + source.job.kind]
         }
@@ -1000,7 +983,6 @@ export function instruction(g, text) {
     ) {
       if (b.followUp) return b.name + '已经记下下一碗啦'
       b.followUp = kind
-      say(b, '好，下一碗' + names['s' + kind] + '！')
       speak(b, 'again')
       return b.name + '忙完再做一碗' + names['s' + kind]
     }

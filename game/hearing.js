@@ -22,12 +22,9 @@ function sounds(phones) {
 // Only align the address. Never copy a speculative verb, change a dish,
 // consume a negation, or borrow an earlier turn's transcript.
 function align(raw, name, evidence, sound) {
-  if (
-    raw.length <= 2 &&
-    sound &&
-    !command.test(raw) &&
-    !/^(?:好|嗯|哦|啊|谢谢|不|收到)$/.test(raw)
-  )
+  // The phone decoder is biased toward the names. A musical note can
+  // produce both "冰" and bù bù. Require a name-like *word* as well.
+  if (raw.length === 2 && sound && weakCall.test(raw) && !command.test(raw))
     return name
   if (
     standStill(raw) ||
@@ -73,6 +70,23 @@ export function hearRequest(
 ) {
   const raw = clean(text)
   const words = confirmSpeech(raw, prohibition)
+  // A single syllable often comes back as 听 even in clean speech.
+  // Only the whole, rising-tone reading qualifies. Never rewrite a prefix.
+  if (words === '听' && phones === 't íng')
+    return { words: '停', basis: '单字声调复核' }
+  // 听、停 differ in tone. Require both a rising final and an earlier
+  // complete stop from this utterance. Never promote a plain 听一下.
+  if (
+    /^(?:一二|布布)?听一下$/.test(words) &&
+    /(?:^| )[pt] íng y [īí] x ià$/.test(phones) &&
+    readings.some((s) => normalize(s) === words.replace('听一下', '停一下'))
+  )
+    return { words: words.replace('听一下', '停一下'), basis: '声调和同句复核' }
+  if (
+    /我(?:好|太|很|有点|有一点)嘞[了啊呀]?$/.test(words) &&
+    /(?:^| )l èi(?: |$)/.test(phones)
+  )
+    return { words: words.replace(/嘞(?=[了啊呀]?$)/, '累'), basis: '声调复核' }
   if (
     /^(一二|布布)不准[抖重冻多的]$/.test(words) &&
     readings.some((s) => normalize(s) === words.slice(0, 2) + '不准动')
@@ -99,7 +113,27 @@ export function hearRequest(
   if (known.test(words)) return unchanged
 
   const sound = sounds(phones)
-  if (/^姑姑(?:你|先|帮|请|去)/.test(raw) && /^b [ùúūǔ] /.test(phones))
+  // 你要 is also ordinary speech. Restore a clipped name only when an
+  // independent earlier transcript agrees on the name AND the next word.
+  if (
+    sound === '一二' &&
+    /^你要(?:记住|记下|忘掉|忘记|记得)/.test(raw) &&
+    readings.some((s) => clean(s).startsWith('一二' + raw.slice(2, 4)))
+  )
+    return { words: '一二' + raw.slice(2), basis: '读音和同句点名' }
+  // In an open conversation there may be no command verb at all. Require
+  // both decoders to hear the name and leave negated verbs/ordinals alone.
+  if (
+    raw.length > 2 &&
+    ((sound === '一二' && /^(第二|一儿|一而|伊二|一尔|依儿)/.test(raw)) ||
+      (sound === '布布' &&
+        /^(布步|步步|步布|不不|不布|布不|补补|部部|补布|布补)/.test(raw))) &&
+    !/^(?:不|没|我来|我负责|我去|切|送|做|煮|拿|端|递|要|让|去|给|帮|别|停|这边)/.test(
+      raw.slice(2),
+    )
+  )
+    return { words: sound + raw.slice(2), basis: '读音和听写点名' }
+  if (/^姑[姑公](?:你|先|帮|请|去)/.test(raw) && /^b [ùúūǔ] /.test(phones))
     return { words: '布布' + words.slice(2), basis: '句首读音' }
   const candidates = new Map()
   for (const reading of readings) {

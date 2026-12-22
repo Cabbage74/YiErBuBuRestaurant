@@ -44,6 +44,7 @@ export function voicePractice() {
     prompt(state) {
       if (state === 'asking') return ['等待麦克风授权', '允许后会自动开麦']
       if (state === 'loading') return ['麦克风准备中', '等小熊准备好再说']
+      if (state === 'silent') return ['没收到声音', '检查麦克风输入或静音键']
       const active = state === 'listening'
       const invite = active ? '开麦啦，试着说' : '开麦指挥两只熊'
       if (heard.size === 1) {

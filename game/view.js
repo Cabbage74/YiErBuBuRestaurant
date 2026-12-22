@@ -136,6 +136,7 @@ export function setup(wardrobe) {
     'cue',
   )
   const bubbles = [label('', 'bubble white'), label('', 'bubble brown')]
+  for (const bubble of bubbles) bubble.hidden = true
   function setRoom(game) {
     room = game
     for (const b of game.bears) b.look = wardrobe.worn[b.id]
@@ -250,13 +251,32 @@ export function setup(wardrobe) {
   }
   window.addEventListener('resize', resize)
   resize()
-  return function draw(g, t, dt, target, tilt, title = false, poses, step) {
+  // Compile and stage the two destinations in short idle slices. Nothing
+  // here changes the live scene, simulates gameplay or switches the camera.
+  draw.prepare = (preview) => [
+    () => landing.prepare(renderer),
+    () => {
+      if (!room && ocean.reef.image) renderer.initTexture(ocean.reef)
+    },
+    () => {
+      if (!room) ocean(0, preview.level)
+    },
+    ...Object.values(preview.stations).map((s) => () => {
+      if (!room && !fx[s.id]) buildStation(s)
+    }),
+    () => {
+      if (!room) renderer.compileAsync(scene, cam)
+    },
+  ]
+  return draw
+  function draw(g, t, dt, target, tilt, title = false, poses, step) {
     if (title) {
       return landing(renderer, rigs, actors, t, dt, title, g, wardrobe)
     }
     if (room !== g || rigs.parent !== scene) {
       scene.add(rigs)
       rigs.scale.setScalar(1)
+      rigs.position.y = 0
       setRoom(g)
     }
     if (!g.learning && recipePage > 0) {
@@ -267,8 +287,6 @@ export function setup(wardrobe) {
     for (const b of g.bears) {
       if (b.showOff > 0) b.showOff = Math.max(0, b.showOff - dt)
       if (b.heartTime > 0) b.heartTime = Math.max(0, b.heartTime - dt)
-      if (g.mode === 'ready' && b.bubbleTime > 0)
-        b.bubbleTime = Math.max(0, b.bubbleTime - dt)
     }
     actors[0](p, t, dt, tilt)
     actors[1](yier, t, dt, tilt)
@@ -295,15 +313,12 @@ export function setup(wardrobe) {
           next.z - 0.45,
         )
     }
-    let firstBubble
     for (const [i, b] of g.bears.entries()) {
       const el = bubbles[i]
-      const text =
-        b.spoken ||
-        (b.bubbleTime > 0 ? b.bubble : g.mode === 'ready' ? b.name : '')
-      el.hidden = !text
-      if (!text) continue
-      if (el.textContent !== text) el.textContent = text
+      // There is a single voice track. Only its current words go over a head.
+      el.hidden = !b.spoken
+      if (!b.spoken) continue
+      if (el.textContent !== b.spoken) el.textContent = b.spoken
       const tall = ['dream', 'winter', 'star', 'noel'].includes(b.look)
       locate(
         el,
@@ -311,14 +326,7 @@ export function setup(wardrobe) {
         2.94 + 0.35 * tilt + (tall ? 0.48 : 0),
         poses[i + 1].z,
       )
-      const top = parseFloat(el.style.top)
-      const left = parseFloat(el.style.left)
-      const overlap =
-        firstBubble &&
-        Math.abs(firstBubble.x - left) < 12 &&
-        Math.abs(firstBubble.y - top) < 5
-      el.style.top = Math.max(top - (overlap ? 5.2 : 0), 16.5) + '%'
-      firstBubble = { x: left, y: parseFloat(el.style.top) }
+      el.style.top = Math.max(parseFloat(el.style.top), 16.5) + '%'
     }
     focus.hidden = !target || !!p.cutting
     if (target) {

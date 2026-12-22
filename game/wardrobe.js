@@ -280,8 +280,6 @@ export function dressByVoice(g, words, book, lines = []) {
   for (const b of targets) {
     b.look = offer.id
     b.showOff = 0.84
-    b.bubble = b.id === 'yier' ? '好看吗？' : '嘿！变身！'
-    b.bubbleTime = 1.88
   }
   return (pair ? '一起' : targets[0].name) + '换上了「' + offer.name + '」'
 }

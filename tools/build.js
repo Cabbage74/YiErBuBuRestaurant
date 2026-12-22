@@ -5,7 +5,7 @@ const { outputFiles } = await build({
   entryPoints: ['game/main.js'],
   bundle: true,
   minify: true,
-  loader: { '.mp3': 'base64' },
+  loader: { '.flac': 'base64' },
   write: false,
 })
 const license = ['assets/THREE-LICENSE.txt', 'assets/icons/LICENSE']

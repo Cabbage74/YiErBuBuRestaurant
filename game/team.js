@@ -1,8 +1,16 @@
 import { names } from './levels.js'
 
-export function say(b, text, seconds = 2.3) {
-  b.bubble = text
-  b.bubbleTime = seconds
+// The kitchen can suggest a line, never paint one. A new assignment or a
+// few seconds of kitchen time invalidates a suggestion nobody has voiced.
+export function offerLine(g, b, text, seconds = 2.3) {
+  if (g.mode !== 'play' || g.learning) return
+  b.call = {
+    text,
+    expires: g.left - seconds,
+    revision: b.jobRevision,
+    job: b.job,
+    blocked: b.blocked,
+  }
 }
 export const jobs = {
   prep: '切',
@@ -44,6 +52,7 @@ export function closestBear(g, s) {
 // Only take back a raw ingredient from our own unfinished chop. Never
 // delete a carried item or steal a player's work when replacing a job.
 export function setJob(g, b, job, continuing = false) {
+  b.jobRevision = (b.jobRevision || 0) + 1
   if (!continuing) b.steps = null
   if (
     b.cutting &&
@@ -83,12 +92,6 @@ export function setJob(g, b, job, continuing = false) {
         type: job.type === 'relay' ? 'deliver' : job.type,
         kind: job.kind,
       }
-    say(
-      b,
-      (b.id === 'yier' ? '好！我' : '收到！我') +
-        jobs[job.type] +
-        (names[job.kind] || ''),
-    )
   }
 }
 
@@ -254,10 +257,23 @@ export function statusOf(b) {
   )
 }
 
+// Short labels for the order rail, independent of voices and subtitles.
+export function duty(b) {
+  if (b.paused) return b.stay ? '原地等候' : '休息中'
+  if (b.blocked) {
+    if (b.blocked.includes('空手')) return '等你接手'
+    if (b.blocked.includes('砧板')) return '等空砧板'
+    if (b.blocked.includes('锅')) return '等空锅'
+  }
+  if (b.cutting && b.job) return '切' + names[b.job.part || b.job.kind]
+  return statusOf(b)
+}
+
 export function changeRole(g, who, role) {
   g.directed = true
   g.planIn = 0
   for (const b of who) {
+    b.jobRevision = (b.jobRevision || 0) + 1
     b.steps = null
     b.followUp = null
     b.resumeJob = null
@@ -292,14 +308,6 @@ export function changeRole(g, who, role) {
     b.savedTask = null
     b.stoppedPrep = null
     b.role = role
-    say(
-      b,
-      role === 'auto'
-        ? b.id === 'yier'
-          ? '我来盯订单！'
-          : '包在我身上！'
-        : '好，我' + roles[role],
-    )
   }
   if (who.length === 1) g.lastBear = who[0].id
   if (role === 'auto')
@@ -320,11 +328,7 @@ export function shareShift(g, role) {
     for (const b of g.bears) if (b.job?.type === 'deliver') setJob(g, b, null)
     return '送餐交给你，我们煮好会喊你'
   }
-  if (role === 'cook') {
-    for (const b of g.bears) say(b, '你下锅，我来打下手！')
-    return '你来下锅，我们负责切菜和送餐'
-  }
-  for (const b of g.bears) say(b, '切好就叫我！')
+  if (role === 'cook') return '你来下锅，我们负责切菜和送餐'
   return '你来切菜，切好后我们过来接，再煮汤送餐'
 }
 
@@ -365,7 +369,7 @@ export function unblock(g) {
     })
     b.resumeJob = saved
     b.followUp = next
-    say(b, '我先送一碗，腾个锅！')
+    offerLine(g, b, '我先送一碗，腾个锅！')
     return
   }
 }
@@ -415,7 +419,7 @@ function collectPrepared(g, pans, cutting) {
         auto: true,
         pot: pan.id,
       })
-      say(b, '切好啦？我来接！')
+      offerLine(g, b, '切好啦？我来接！')
     } else {
       setJob(g, b, {
         ...mealJob(g, b, kind, next, pan),
@@ -423,7 +427,7 @@ function collectPrepared(g, pans, cutting) {
         board: source.id,
         part,
       })
-      say(b, names['c' + part] + '交给我！')
+      offerLine(g, b, names['c' + part] + '交给我！')
     }
   }
 }
@@ -452,7 +456,8 @@ export function coordinate(g) {
       )
       if (!b) continue
       setJob(g, b, { auto: true, type: 'deliver', kind: s.item[1], pot: s.id })
-      say(
+      offerLine(
+        g,
         b,
         urgent
           ? '连送要断啦，我来！'
@@ -466,6 +471,9 @@ export function coordinate(g) {
     collectPrepared(g, pans, cutting)
     return
   }
+  // Already-cooked bowls and an offered hand-off above are time critical.
+  // A late or unavailable planner always gives this tick back to the chefs.
+  if (g.planNext?.(g)) return
   const food = playerFood(g)
   // Once the player gets moving, one helper runs an independent order.
   // Leave a board and a pot for the chef and give way to a claimed dish.
@@ -521,7 +529,8 @@ export function coordinate(g) {
       const missing =
         (level.tasting && !g.counts[kind]) ||
         (level.feature === kind && g.counts[kind] < level.quota)
-      say(
+      offerLine(
+        g,
         b,
         ready
           ? '菜切好啦，我接着煮！'
@@ -529,7 +538,7 @@ export function coordinate(g) {
             ? '还缺' + names['s' + kind] + '！'
             : g.express?.kind === kind
               ? '我去赶加急单！'
-              : '我来做' + names['s' + kind],
+              : '我来做' + names['s' + kind] + '！',
       )
     }
   if (
@@ -558,7 +567,8 @@ export function coordinate(g) {
   )
     return
   setJob(g, b, { type: 'prep', auto: true, kind, board: b1.id })
-  say(
+  offerLine(
+    g,
     b,
     food ? '那我切' + names[kind] + '！' : '先备点' + names[kind] + '～',
     1.7,
@@ -586,10 +596,7 @@ export function cancel(g, b, pot, speak) {
   if (pot?.item) {
     const who = owner(g, pot.id)
     if (who && b && who !== b) return '这锅由' + who.name + '负责'
-    if (who) {
-      setJob(g, who, null)
-      say(who, '这一锅留给你！')
-    }
+    if (who) setJob(g, who, null)
     pot.keep = true
     g.lastHold = { id: pot.id, left: g.left }
     if (speak) speak(who || b || g.bears, 'keep')
@@ -599,7 +606,6 @@ export function cancel(g, b, pot, speak) {
   b.stoppedPrep = b.job?.type === 'prep' ? b.job.kind : null
   setJob(g, b, null)
   b.paused = true
-  say(b, '好，等你叫我！')
   if (speak) speak(b, 'stop')
   g.lastBear = b.id
   return b.name + '先停手，随时叫我'
@@ -620,7 +626,6 @@ export function exchange(g, b, request, item, revision, speak) {
         : 'meal'
   setJob(g, b, { type: 'take', item, kind, next, revision })
   speak(b, 'take')
-  say(b, '来啦！等我一下～')
   return (
     b.name +
     '过来接' +

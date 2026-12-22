@@ -183,32 +183,46 @@ const actions = {
 
 export function soundtrack() {
   const buffers = new Map()
-  let audio, sfx, band
+  let audio, sfx, band, output, samples
+  let unlocked = false
   let nextBeat = 0,
     step = 0,
     night = false,
     playing,
     ducking = false,
-    enabled = true,
-    quiet = false
+    enabled = true
   function gain(bus, v) {
     bus.gain.cancelScheduledValues(audio.currentTime)
     bus.gain.setTargetAtTime(v, audio.currentTime, 0.023)
   }
-  function unlock() {
+  // Allocate the output graph before the first animated frame. Keep it
+  // silent and suspended until the player actually interacts with the game.
+  function prepare() {
     if (!audio && window.AudioContext) {
       try {
         audio = new window.AudioContext()
         sfx = audio.createGain()
         band = audio.createGain()
         band.gain.value = 0
-        sfx.connect(audio.destination)
-        band.connect(audio.destination)
+        // A transparent copy of the game's own mix for local echo rejection.
+        output = audio.createAnalyser()
+        output.fftSize = audio.sampleRate > 54000 ? 32768 : 16384
+        output.connect(audio.destination)
+        sfx.connect(output)
+        band.connect(output)
+        if (!unlocked && audio.state === 'running')
+          audio.suspend().catch(() => {})
       } catch {
         audio = null
       }
     }
-    if (audio?.state === 'suspended') audio.resume().catch(() => {})
+  }
+  function unlock() {
+    const first = !unlocked
+    unlocked = true
+    prepare()
+    if (audio && (first || audio.state === 'suspended'))
+      audio.resume().catch(() => {})
   }
   function playTo(bus, notes, when) {
     for (const [type, hz, volume, offset = 0] of notes) {
@@ -229,7 +243,7 @@ export function soundtrack() {
     }
   }
   function play(chime, volume = 0.056) {
-    if (!enabled || !audio || !chime) return
+    if (!enabled || !unlocked || !audio || !chime) return
     const notes =
       typeof chime === 'string'
         ? actions[chime]
@@ -238,21 +252,36 @@ export function soundtrack() {
   }
   function effects(sound) {
     enabled = sound
-    if (audio) gain(sfx, !enabled ? 0 : quiet ? 0.29 : 1)
+    if (audio) gain(sfx, enabled ? 1 : 0)
   }
-  function update(sound, music, mic, afterDark, speaking = false) {
-    if (!audio) return
-    const active = !!(
-      sound &&
-      music &&
-      !mic &&
-      !document.hidden &&
-      document.hasFocus()
-    )
-    if (enabled !== sound || mic !== quiet) {
-      quiet = mic
-      effects(sound)
+  function reference(token) {
+    // Only the native listener requests a snapshot. No system/other-app audio.
+    const count =
+      enabled && output && audio.state === 'running'
+        ? Math.min(
+            4800,
+            Math.floor((output.fftSize * 16000) / audio.sampleRate),
+          )
+        : 0
+    const packet = new Float32Array(count + 1)
+    new Uint32Array(packet.buffer)[0] = token
+    if (count) {
+      samples ||= new Float32Array(output.fftSize)
+      output.getFloatTimeDomainData(samples)
+      const stride = audio.sampleRate / 16000
+      for (let i = 0; i < count; i++) {
+        const at = samples.length - 1 - i * stride
+        const j = Math.floor(at)
+        packet[count - i] =
+          samples[j] + ((samples[j + 1] ?? samples[j]) - samples[j]) * (at - j)
+      }
     }
+    return new Uint8Array(packet.buffer)
+  }
+  function update(sound, music, afterDark, speaking = false) {
+    if (!unlocked || !audio) return
+    const active = !!(sound && music && !document.hidden && document.hasFocus())
+    if (enabled !== sound) effects(sound)
     if (playing !== active || ducking !== speaking) {
       playing = active
       ducking = speaking
@@ -269,12 +298,20 @@ export function soundtrack() {
     nextBeat += pace(night)
   }
   return {
+    prepare,
     unlock,
     update,
     play,
     effects,
+    reference,
+    get output() {
+      return output
+    },
+    get musicPlaying() {
+      return !!playing
+    },
     get context() {
-      return audio
+      return unlocked ? audio : null
     },
   }
 }

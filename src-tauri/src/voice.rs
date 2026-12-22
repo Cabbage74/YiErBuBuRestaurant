@@ -13,6 +13,7 @@ extern "C" {
     fn kitchen_voice_available() -> bool;
     fn kitchen_request_microphone(reply: extern "C" fn(bool));
     fn kitchen_voice(id: u32, callback: Option<extern "C" fn(u32, *const c_char, *const c_char)>);
+    fn kitchen_playback(token: u32, samples: *const u8, size: usize);
 }
 
 extern "C" fn permission_result(granted: bool) {
@@ -45,7 +46,11 @@ extern "C" fn receive(id: u32, kind: *const c_char, text: *const c_char) {
     };
     if let Some(channel) = channel {
         // Swift passes two non-null UTF-8 strings valid until this callback returns.
-        let copy = |ptr| unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned();
+        let copy = |ptr| {
+            unsafe { CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned()
+        };
         let _ = channel.send((copy(kind), copy(text)));
     }
 }
@@ -59,10 +64,24 @@ pub fn voice_available() -> bool {
 #[tauri::command]
 pub fn listen(window: tauri::Window, events: Events) -> Result<(), &'static str> {
     if !window.is_focused().unwrap_or(false) {
-        return Err("请回到餐厅后再开麦");
+        // WebKit can regain DOM focus before the native window does.
+        // The page may retry this request, but never start capture here.
+        return Err("window_unfocused");
     }
     set_listener(Some(events));
     Ok(())
+}
+
+#[tauri::command]
+pub fn playback_reference(request: tauri::ipc::Request<'_>) {
+    // One request number, followed by up to 300 ms of mono float32 game audio.
+    if let tauri::ipc::InvokeBody::Raw(bytes) = request.body() {
+        if (4..=19204).contains(&bytes.len()) && bytes.len() % 4 == 0 {
+            let token = u32::from_le_bytes(bytes[..4].try_into().unwrap());
+            let samples = &bytes[4..];
+            unsafe { kitchen_playback(token, samples.as_ptr(), samples.len()) }
+        }
+    }
 }
 
 #[tauri::command]
@@ -76,8 +95,17 @@ fn set_listener(events: Option<Events>) {
         return;
     }
     listener.0 = listener.0.wrapping_add(1);
-    listener.1 = events;
-    let callback = listener.1.as_ref().map(|_| receive as extern "C" fn(_, _, _));
+    let old = std::mem::replace(&mut listener.1, events);
+    let callback = listener
+        .1
+        .as_ref()
+        .map(|_| receive as extern "C" fn(_, _, _));
     // The Swift entry point enqueues work on the main queue and never calls back inline.
     unsafe { kitchen_voice(listener.0, callback) }
+    drop(listener);
+    // macOS can deactivate the window without delivering a WebView blur.
+    // Clear that session's indicator even if the page missed the event.
+    if let Some(channel) = old {
+        let _ = channel.send(("closed".into(), String::new()));
+    }
 }
