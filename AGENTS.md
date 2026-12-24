@@ -1,5 +1,18 @@
 # 一二布布餐厅 · 项目协作
 
+## 玩家说「安装」或「更新」时
+
+1. 使用 GitHub `main`，保留已有用户改动和存档。优先在原仓库更新。Mac 先执行 `bash tools/install.sh --plan --json`，用安装器的实际推荐，勿硬编码模型。缺 Apple 命令行开发工具时先说明桌面版需要它，选桌面版后协助运行 `xcode-select --install`，等系统安装完成再继续。
+2. 初装时合并成一次选择，说明推荐档、磁盘、缺失工具、每项跳过的影响。桌面游戏可单玩。对话模型、普通话识别、动态配音都可独立跳过。麦克风默认按 F 时申请，只有玩家明确选「安装时授权」才加 `--ask-mic`，系统弹窗由本人选择。玩家已指定的选项不用再问。升级直接沿用记录，别主动重置或重复授权。
+3. 从根目录运行 `bash tools/install.sh --install`，按需加 `--model auto|2B|4B|off`、`--[no-]asr`、`--[no-]tts` 或 `--game-only`。同意补齐缺少的 Node/Rust 时加 `--with-tools`。只玩网页或非 Mac 用 `bash tools/install.sh --web`，交付单文件。详见 [README](README.md#请-agent-安装)。
+4. 等自动验收退出，失败时修复后重试，不自行降档。可用 `bash tools/install.sh --verify` 离线复验。交付可点击的启动入口、实际模型、通过及跳过项、授权状态。不要把源码下载、编译成功或样本转写当作真人开麦通过。
+
+## 每次迭代
+
+检查新增功能、模型、资源、版本和最低系统要求，同步改 `tools/install.py`、`tools/packs.py`、`tools/desktop.py`、桌面验收、README 和测试。保持升级可复用、可跳过。`npm test` 包含 `npm run test:install` 的检查。发布前用实际打包入口复验选中的功能。
+
+## 开发协作
+
 本机 Mac 试玩优先双击根目录的「启动餐厅.app」。分享或无需语音时用「一二布布餐厅.html」，详见 [README](README.md#试玩)。
 
 使用中文与开发者交流。如果本地有 Wiki，开发时先读 `docs/index.md` 和 `docs/progress.md`，按任务再查相关页面和源码。Wiki 仅在本地维护，不提交到 Git。没有 Wiki 时直接参考 README 和源码。

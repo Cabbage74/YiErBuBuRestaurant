@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(voice)]
+#[cfg(target_os = "macos")]
+mod install;
+#[cfg(target_os = "macos")]
 mod model;
-#[cfg(voice)]
+#[cfg(target_os = "macos")]
 mod synthesis;
 #[cfg(voice)]
 mod voice;
@@ -41,9 +43,25 @@ fn save_postcard(
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    if install::command(&context.config().identifier) {
+        return;
+    }
     let app = tauri::Builder::default();
-    #[cfg(not(voice))]
+    #[cfg(not(target_os = "macos"))]
     let app = app.invoke_handler(tauri::generate_handler![save_postcard]);
+    // Typed chat and synthesis do not require any microphone APIs.
+    #[cfg(all(target_os = "macos", not(voice)))]
+    let app = app.invoke_handler(tauri::generate_handler![
+        save_postcard,
+        model::classify,
+        model::local_models,
+        model::think,
+        synthesis::synthesize,
+        synthesis::interrupt_speech,
+        synthesis::unload_speech
+    ]);
     #[cfg(voice)]
     let app = app
         .invoke_handler(tauri::generate_handler![
@@ -68,10 +86,10 @@ fn main() {
                 voice::stop_listening();
             }
         });
-    app.build(tauri::generate_context!())
+    app.build(context)
         .expect("无法启动一二布布餐厅")
         .run(|_, _event| {
-            #[cfg(voice)]
+            #[cfg(target_os = "macos")]
             if matches!(_event, tauri::RunEvent::Exit) {
                 model::shutdown();
                 synthesis::shutdown();

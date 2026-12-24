@@ -2,7 +2,7 @@ use std::{
     ffi::{c_char, CStr},
     sync::Mutex,
 };
-use tauri::{async_runtime, ipc::Channel};
+use tauri::{async_runtime, ipc::Channel, Manager};
 
 type Events = Channel<(String, String)>;
 // There is one kitchen window. Ignore callbacks from a previous listening session.
@@ -10,7 +10,8 @@ static LISTENER: Mutex<(u32, Option<Events>)> = Mutex::new((0, None));
 static PERMISSIONS: Mutex<Vec<async_runtime::Sender<bool>>> = Mutex::new(Vec::new());
 
 extern "C" {
-    fn kitchen_voice_available() -> bool;
+    fn kitchen_voice_available(local: bool) -> bool;
+    fn kitchen_ask_once();
     fn kitchen_request_microphone(reply: extern "C" fn(bool));
     fn kitchen_voice(id: u32, callback: Option<extern "C" fn(u32, *const c_char, *const c_char)>);
     fn kitchen_playback(token: u32, samples: *const u8, size: usize);
@@ -23,7 +24,10 @@ extern "C" fn permission_result(granted: bool) {
 }
 
 #[tauri::command]
-pub async fn request_microphone() -> bool {
+pub async fn request_microphone(app: tauri::AppHandle) -> bool {
+    if !voice_available(app) {
+        return false;
+    }
     let (tx, mut rx) = async_runtime::channel(1);
     {
         let mut pending = PERMISSIONS.lock().unwrap();
@@ -55,14 +59,28 @@ extern "C" fn receive(id: u32, kind: *const c_char, text: *const c_char) {
     }
 }
 
+pub(crate) fn supported(dir: &std::path::Path) -> bool {
+    let local = dir.join("mandarin/recognize").is_file();
+    crate::install::enabled(dir, "asr") && unsafe { kitchen_voice_available(local) }
+}
+
+pub(crate) fn ask_once() {
+    // Only the native app's explicit --ask-microphone launch reaches here.
+    unsafe { kitchen_ask_once() }
+}
+
 #[tauri::command]
-pub fn voice_available() -> bool {
-    // Only checks the running macOS version. Does not open a microphone.
-    unsafe { kitchen_voice_available() }
+pub fn voice_available(app: tauri::AppHandle) -> bool {
+    app.path()
+        .app_data_dir()
+        .is_ok_and(|path| supported(&path.join("voice")))
 }
 
 #[tauri::command]
 pub fn listen(window: tauri::Window, events: Events) -> Result<(), &'static str> {
+    if !voice_available(window.app_handle().clone()) {
+        return Err("voice_disabled");
+    }
     if !window.is_focused().unwrap_or(false) {
         // WebKit can regain DOM focus before the native window does.
         // The page may retry this request, but never start capture here.

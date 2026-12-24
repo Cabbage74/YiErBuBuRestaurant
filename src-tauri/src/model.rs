@@ -282,6 +282,13 @@ pub fn shutdown() {
 }
 
 pub(crate) fn size(dir: &Path) -> &'static str {
+    if let Some(profile) = crate::install::profile(dir) {
+        return match profile["model"].as_str() {
+            Some("4B") if dir.join("Qwen3.5-4B-Q4_K_M.gguf").is_file() => "4B",
+            Some("2B") if dir.join("Qwen3.5-2B-Q4_K_M.gguf").is_file() => "2B",
+            _ => "",
+        };
+    }
     if fs::read_to_string(dir.join("agent-size.txt")).is_ok_and(|v| v.trim() == "2B")
         && dir.join("Qwen3.5-2B-Q4_K_M.gguf").is_file()
     {
@@ -294,6 +301,27 @@ pub(crate) fn size(dir: &Path) -> &'static str {
     } else {
         ""
     }
+}
+
+// Use the release worker, bundled adapter and real grammar. Run the two
+// workers sequentially so that checking an install also works on small Macs.
+pub(crate) fn check(dir: &Path, resources: &Path, size: &str) -> Result<(), &'static str> {
+    let input = "菜单番茄蘑菇|我空|上空|下空|一二闲|布布闲|刚才无\n玩家：布布你去干活";
+    let plan = Worker::start(dir, &resources.join("kitchen.gguf"))?.classify(input)?;
+    if plan != "布布自主" {
+        return Err("2B 餐厅指令和补丁未通过分工验证");
+    }
+    let partner = Worker::launch(dir, size, None)?;
+    partner.think("你是餐厅的小熊，用一句中文回答。", "你好呀", &[], &[], None)?;
+    let actions = ["切番茄".to_string(), "切蘑菇".to_string()];
+    partner.think(
+        "选一项工作。",
+        "厨房有一碗番茄汤订单。",
+        &actions,
+        &[],
+        None,
+    )?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -395,6 +423,9 @@ pub async fn classify(app: tauri::AppHandle, input: String) -> Result<String, &'
         .app_data_dir()
         .map_err(|_| INSTALL)?
         .join("voice");
+    if size(&dir).is_empty() {
+        return Err(INSTALL);
+    }
     let adapter = app
         .path()
         .resource_dir()

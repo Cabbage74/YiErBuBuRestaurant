@@ -2,7 +2,35 @@
 
 你、一二和布布在海边开了一家小店。第一班船停靠 90 秒。赶在船离岸之前，把两碗热汤送到条纹棚，就能前往下一座小岛。
 
-**V0.5.4** · [Mac 试玩](#试玩) · [星灯湾夜话](#星灯湾夜话) · [厨房指挥](#试试语音指挥) · [本机模型](#可选的本地语音包) · [从源码构建](#开发)
+**V0.5.5** · [请 Agent 安装](#请-agent-安装) · [Mac 试玩](#试玩) · [星灯湾夜话](#星灯湾夜话) · [厨房指挥](#试试语音指挥) · [本机模型](#可选的本地语音包) · [从源码构建](#开发)
+
+## 请 Agent 安装
+
+把下面这句话发给能操作电脑的 Agent 即可。
+
+> 安装 github.com/cabbage74/yierbuburestaurant
+
+**给安装 Agent**　用 GitHub 的 `main` 分支，进入仓库，先读 [AGENTS.md](AGENTS.md)，运行 `bash tools/install.sh --plan`。把本机推荐、空间、缺少的工具和下表可选项一次说清，让玩家勾选。按选择运行 `bash tools/install.sh --install` 加相应选项，等自动验收完成，交付启动路径、通过项和跳过项。只下载源码或跑完 `npm ci` 还没装好。
+
+| 选项 | 支持时的推荐 | 可以跳过什么 |
+| --- | --- | --- |
+| 游戏 | Mac 桌面版，双击 `启动餐厅.app` | `--game-only` 仅桌面游戏。选 `--web` 只检查离线 HTML，免编译、免模型 |
+| 本地模型 | Apple 芯片，macOS 13.3+。16 GiB 及以下用 2B，更大用 4B | `--model off` 保留自动协作。也能指定 `--model 2B` 或 `--model 4B` |
+| 普通话识别 | macOS 与 SDK 均为 14+，按 F 说话 | `--no-asr` 不装识别，装了模型仍可按 T 递纸条 |
+| 动态配音 | Apple 芯片，macOS 15+。8 GiB 及以下装好后初始关闭 | `--no-tts` 保留固定配音和字幕 |
+| 麦克风授权 | 首次按 F 时申请 | 仅玩家明确选择安装时授权才加 `--ask-mic`。由玩家在系统弹窗点选，不会开麦 |
+
+桌面版需要 Apple 命令行开发工具。缺少时，选定桌面版后运行 `xcode-select --install`，按系统提示完成再继续。缺 Node 或 Rust 时，选 `--with-tools` 可补到项目目录。初装需要联网，游玩时完全本地运行。其他平台直接打开根目录的 HTML。
+
+```sh
+bash tools/install.sh --plan             # 只读检查，Agent 可加 --json
+bash tools/install.sh --install          # 首次按推荐安装并验收，更新沿用之前的选项
+bash tools/install.sh --verify           # 单独离线复验，不申请权限
+```
+
+升级前退出游戏，更新同一份仓库后再次执行安装命令。可用 `--recommended` 恢复推荐，或用 `--asr`、`--tts`、`--model auto` 加回单项。跳过的组件不会加载，不删除已下载的文件或存档。
+
+系统通常记住玩家的麦克风选择。当前是本机临时签名，[重新构建后 macOS 可能再次询问](https://developer.apple.com/forums/thread/739988)。拒绝后可去「系统设置 → 隐私与安全性 → 麦克风」更改。授权和开麦分开，每次仍由玩家主动按 F。
 
 ## 试玩
 
@@ -139,23 +167,16 @@ npm run desktop        # 开发窗口
 npm run desktop:build  # 重新构建两个试玩入口
 ```
 
-桌面版最低 macOS 12，麦克风指挥需要 macOS 26 或更新系统以及相应 SDK 构建的桌面应用。打包脚本生成本机启动链接。打开打包后的游戏无需安装 Node.js、Rust 或启动服务器。
+桌面版最低 macOS 12。打包脚本生成本机启动链接。运行打包后的游戏无需 Node.js、Rust 或启动服务器。
 
 ### 可选的本地语音包
 
-动态配音需要 Apple 芯片和 macOS 15 或更新系统。先安装命令行开发工具，退出游戏，在项目根目录选一条执行。安装需要联网，之后可断网玩。**从 V0.4 或 V0.5.0 升级的设备需要重新运行一次安装脚本。** 已安装 V0.5.1 语音包可直接启动新版。已校验的模型会复用。新版本只读取新语音包，保留已有存档和设置。
+安装方式见[请 Agent 安装](#请-agent-安装)。2B 和 4B 两档都用 2B 与餐厅 LoRA 理解厨房指令。动态配音统一用 [Qwen3-TTS 0.6B](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit)。含识别和配音时，轻量档约占 4.1 GiB 磁盘，完整档约 6.7 GiB，构建和缓存另计。模型和安装选择保存在 `~/Library/Application Support/com.cabbage74.yierbuburestaurant/voice/`。
 
-```sh
-bash tools/install-agents.sh          # 自动选档，16 GiB 及以下用轻量档
-bash tools/install-agents.sh --light  # 2B 对话和本地配音
-bash tools/install-agents.sh --full   # 4B 对话和相同的本地配音
-```
-
-两档都用独立的 2B 餐厅补丁识别指令。配音共用同一套 [Qwen3-TTS 0.6B Base 8bit](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit)，由 [MLX Audio](https://github.com/Neywa-Labs/mlx-audio) 在本机合成。首次安装后轻量档约占 4.1 GiB 磁盘，完整档约 6.6 GiB，下载缓存和旧版语音包另计。8 GiB 及以下初始关闭动态配音，尚未在 8 GiB 真机验收。也可以只装识别和 [2B 模型](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)（`bash tools/install-voice.sh`，首次约 1.5 GB），或只装识别（`bash tools/install-asr.sh`）。[llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13331) 随模型安装。
-
-- 安装目录为 `~/Library/Application Support/com.cabbage74.yierbuburestaurant/voice/`。游戏运行时离线处理，麦克风音频不写入文件。
-- 优先使用 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 Paraformer 中文识别和 Silero 语音检测。未安装时可回退到 macOS 已下载的普通话听写资源。意图模型不可用或仍在预热时，游戏可以直接处理常用短句。
-- 安装好识别包和系统合成声音后，`npm run test:voice` 用本机合成语音验证识别、点名、改口、协作和换装。有 macOS SDK 26 时还会验证收音转换和轻声补偿，再用两段配乐、八句真实角色台词模拟外放回声和玩家插话。全程不开麦、不外放。
+- 安装验收核对版本、签名、资源、启动链接和离线页，按所选功能运行真实的指令、对话、选工、两只熊的配音和两句游戏录音的转写。不外放，不开麦，不测试真实输入设备。
+- `npm run test:install` 检查安装流程与版本一致性，已纳入 `npm test`。改动模型、系统门槛、资源或功能时，同步更新安装方案、验收、测试和本文。
+- 优先使用 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 Paraformer 中文识别和 Silero 语音检测。仅在 macOS 和构建 SDK 均为 26+ 且未禁用识别时，才可回退到已下载的系统普通话听写。意图模型不可用或仍在预热时，游戏可以直接处理常用短句。
+- 安装好识别包和系统合成声音后，`npm run test:voice` 用本机合成语音验证识别、点名、改口、协作和换装。有 macOS SDK 14+ 时还会验证收音转换和轻声补偿，再用两段配乐、八句真实角色台词模拟外放回声和玩家插话。全程不开麦、不外放。
 - 完成语音包安装和构建后，`npm run test:model` 通过游戏使用的 Rust 接口跑两组各 50 条文本指令，分别打印整份计划匹配数和延时。
 - 安装伙伴包后，`npm run test:agents` 验证真实模型的问答、记忆隔离、边聊天边派活、七种营业场景、两只熊的同句复听、短句收尾、长句和打断恢复。装有完整档时也可用 `KITCHEN_LIGHT=1 npm run test:agents` 复测轻量档。
 - 用语音包的 Python 执行 `tools/cast.py` 可逐句核对无损音库与现场合成的波形。加 `--render` 可在 `src-tauri/target/cast/` 重建候选音库。保留一二的原有 71 句，重做新增台词和布布的全部台词。更新音库时同步复听错字与回声变体。

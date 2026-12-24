@@ -283,7 +283,7 @@ try {
   const sdk = execFileSync('xcrun', ['--show-sdk-version'], {
     encoding: 'utf8',
   })
-  if (parseInt(sdk, 10) >= 26) {
+  if (parseInt(sdk, 10) >= 14) {
     const check = join(folder, 'voice-input')
     execFileSync('xcrun', [
       'swiftc',
@@ -301,7 +301,7 @@ try {
       '✓ 48/44.1 kHz 收音转换、静音判断、轻声增益、外放回声和同时说话',
     )
     checkPlayback(check)
-  } else console.log('跳过收音转换验证，需要 macOS SDK 26')
+  } else console.log('跳过收音转换验证，需要 macOS SDK 14')
   const failures = []
   for (const [i, [prompt, expected, pier = false]] of cases.entries()) {
     const samples = transcript(prompt, i)

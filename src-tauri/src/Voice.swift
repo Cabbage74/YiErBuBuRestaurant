@@ -1,12 +1,18 @@
 import AVFoundation
 import Accelerate
+import AppKit
+#if KITCHEN_DICTATION
 import Speech
+#endif
 
 typealias VoiceCallback = @convention(c) (UInt32, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
 
 @_cdecl("kitchen_voice_available")
-func kitchenVoiceAvailable() -> Bool {
+func kitchenVoiceAvailable(_ local: Bool) -> Bool {
+    #if KITCHEN_DICTATION
     if #available(macOS 26, *) { return true }
+    #endif
+    if #available(macOS 14, *) { return local }
     return false
 }
 
@@ -24,11 +30,29 @@ func kitchenRequestMicrophone(_ reply: @escaping @convention(c) (Bool) -> Void) 
     }
 }
 
+// LaunchServices starts the signed game itself for this opt-in step.
+// Do not create an audio engine or start the recognizer here.
+@_cdecl("kitchen_ask_once")
+@MainActor
+func kitchenAskOnce() {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    application.activate(ignoringOtherApps: true)
+    kitchenRequestMicrophone { allowed in
+        DispatchQueue.main.async {
+            print(allowed ? "authorized" : "denied")
+            fflush(stdout)
+            NSApplication.shared.terminate(nil)
+        }
+    }
+    application.run()
+}
+
 @_cdecl("kitchen_voice")
 func kitchenVoice(_ id: UInt32, _ callback: VoiceCallback?) {
     DispatchQueue.main.async {
-        guard #available(macOS 26, *) else {
-            callback?(id, "error", "语音需要 macOS 26 或更高版本")
+        guard #available(macOS 14, *) else {
+            callback?(id, "error", "语音需要 macOS 14 或更高版本")
             return
         }
         VoiceSession.current?.stop()
@@ -43,13 +67,13 @@ func kitchenVoice(_ id: UInt32, _ callback: VoiceCallback?) {
 // in through this bridge. Microphone samples never go to the web view.
 @_cdecl("kitchen_playback")
 func kitchenPlayback(_ token: UInt32, _ bytes: UnsafeRawPointer, _ size: Int) {
-    guard #available(macOS 26, *) else { return }
+    guard #available(macOS 14, *) else { return }
     var mix = [Float](repeating: 0, count: size / MemoryLayout<Float>.size)
     mix.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(start: bytes, count: size)) }
     DispatchQueue.main.async { [mix] in VoiceSession.current?.receive(token, mix) }
 }
 
-@available(macOS 26, *)
+@available(macOS 14, *)
 @MainActor
 final class VoiceSession {
     static var current: VoiceSession?
@@ -66,7 +90,7 @@ final class VoiceSession {
     private var reference: CheckedContinuation<[Float], Never>?
     private var worker: Process?
     private var writer: Task<Void, Never>?
-    private var analyzer: SpeechAnalyzer?
+    private var cancelDictation: (() -> Void)?
     private var input: AsyncStream<Data>.Continuation?
 
     init(send: @escaping (String, String) -> Void) {
@@ -82,7 +106,8 @@ final class VoiceSession {
         engine = nil
         stopWorker()
         input?.finish()
-        if let analyzer { Task { await analyzer.cancelAndFinishNow() } }
+        cancelDictation?()
+        cancelDictation = nil
         Self.current = nil
     }
 
@@ -153,12 +178,13 @@ final class VoiceSession {
                     stopWorker()
                 }
                 try Task.checkCancellation()
-                let locales = await DictationTranscriber.installedLocales
-                guard let locale = locales.first(where: { $0.identifier == "zh_CN" || $0.identifier == "zh-CN" }) else {
-                    return fail("请安装本地语音包，或在系统设置 → 键盘 → 听写中添加普通话")
+                #if KITCHEN_DICTATION
+                if #available(macOS 26, *) {
+                    try await recognize()
+                    return
                 }
-                try await recognize(locale)
-                fail("听写已结束，请重新开启语音")
+                #endif
+                fail("本地普通话识别不可用，请重新安装识别包")
             } catch {
                 fail("语音中断，请检查麦克风后重新开启")
             }
@@ -287,12 +313,19 @@ final class VoiceSession {
         }
     }
 
-    private func recognize(_ locale: Locale) async throws {
+    #if KITCHEN_DICTATION
+    @available(macOS 26, *)
+    private func recognize() async throws {
+        let locales = await DictationTranscriber.installedLocales
+        guard let locale = locales.first(where: { $0.identifier == "zh_CN" || $0.identifier == "zh-CN" }) else {
+            return fail("请安装本地语音包，或在系统设置 → 键盘 → 听写中添加普通话")
+        }
+        try Task.checkCancellation()
         var preset = DictationTranscriber.Preset.longDictation
         preset.reportingOptions.formUnion([.frequentFinalization, .volatileResults, .alternativeTranscriptions])
         let transcriber = DictationTranscriber(locale: locale, preset: preset)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
-        self.analyzer = analyzer
+        cancelDictation = { Task { await analyzer.cancelAndFinishNow() } }
         let context = AnalysisContext()
         let calls = ["一二", "布布"].flatMap { name in
             ["切菜", "煮汤", "送汤", "不准动", "先别动", "站住", "继续", "你去干活"].map { name + $0 }
@@ -321,7 +354,9 @@ final class VoiceSession {
                 send("partial", String(result.text.characters))
             }
         }
+        fail("听写已结束，请重新开启语音")
     }
+    #endif
 }
 
 // Work on the private 16 kHz mono copy, never the real-time audio thread.
@@ -499,6 +534,7 @@ private func removePlayback(_ mic: UnsafeMutableBufferPointer<Float>, _ mix: [Fl
     return basis.count
 }
 
+#if KITCHEN_DICTATION
 // Track speech in short windows. Adapt the threshold to steady room noise.
 // Keep the pause after a short name inside the same utterance if possible.
 private struct Endpoint {
@@ -558,6 +594,8 @@ private func dictationInput(_ format: AVAudioFormat,
         }
     }
 }
+
+#endif
 
 private func convert(_ buffer: AVAudioPCMBuffer, using converter: AVAudioConverter) -> AVAudioPCMBuffer? {
     let format = converter.outputFormat

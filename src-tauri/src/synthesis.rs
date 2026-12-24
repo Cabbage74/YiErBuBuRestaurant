@@ -38,6 +38,9 @@ fn references(app: &tauri::AppHandle) -> Result<PathBuf, &'static str> {
 }
 
 fn installed(dir: &Path) -> bool {
+    if !crate::install::enabled(dir, "tts") {
+        return false;
+    }
     let root = dir.join(PACK);
     [
         "env/bin/python",
@@ -48,13 +51,40 @@ fn installed(dir: &Path) -> bool {
     .all(|path| root.join(path).is_file())
 }
 
+pub(crate) fn available_at(dir: &Path, assets: &Path) -> bool {
+    installed(dir) && assets.join("voices.npz").is_file()
+}
+
 pub fn available(app: &tauri::AppHandle, dir: &Path) -> bool {
-    installed(dir) && references(app).is_ok()
+    app.path()
+        .resource_dir()
+        .is_ok_and(|path| available_at(dir, &path.join("assets")))
 }
 
 pub fn enabled_by_default(dir: &Path) -> bool {
+    if let Some(profile) = crate::install::profile(dir) {
+        return profile["speechDefault"].as_bool().unwrap_or(false);
+    }
     !std::fs::read_to_string(dir.join(PACK).join("speech-default.txt"))
         .is_ok_and(|v| v.trim() == "off")
+}
+
+pub(crate) fn check(dir: &Path, resources: &Path) -> Result<(), &'static str> {
+    let mut voice = Synth::start(dir, &resources.join("voices.npz"))?;
+    for (actor, words) in [("yier", "我来做南瓜汤！"), ("bubu", "看我切菜！")] {
+        let mut audible = 0;
+        let ok = voice.run(actor, words, TURN.load(Ordering::Acquire), |block| {
+            audible += block
+                .chunks_exact(2)
+                .filter(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs() > 120)
+                .count();
+            true
+        })?;
+        if !ok || audible < 1200 {
+            return Err("小熊配音没有生成有效声音");
+        }
+    }
+    Ok(())
 }
 
 impl Drop for Synth {

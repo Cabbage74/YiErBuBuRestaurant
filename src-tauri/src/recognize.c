@@ -1,4 +1,4 @@
-// Optional offline recognizer built by tools/install-voice.sh. Audio arrives
+// Optional offline recognizer built by tools/install.sh. Audio arrives
 // on stdin (mono, float32, 16 kHz). Only ephemeral transcripts go to stdout.
 #include <stdio.h>
 #include <string.h>

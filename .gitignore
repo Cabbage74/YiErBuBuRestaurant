@@ -1,5 +1,6 @@
 .DS_Store
 node_modules/
+__pycache__/
 *.log
 /docs/
 /启动餐厅.app

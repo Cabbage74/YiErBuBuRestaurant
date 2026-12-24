@@ -19,6 +19,9 @@ fn build_voice() {
 
     println!("cargo:rerun-if-changed=src/Voice.swift");
     println!("cargo:rerun-if-changed=Info.plist");
+    println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");
+    println!("cargo:rerun-if-env-changed=SDKROOT");
+    println!("cargo:rerun-if-env-changed=KITCHEN_BUILD_SDK");
     let sdk_version = xcrun(&["--show-sdk-version"]);
     let major = sdk_version
         .split('.')
@@ -26,8 +29,8 @@ fn build_voice() {
         .unwrap()
         .parse::<u32>()
         .unwrap_or(0);
-    if major < 26 {
-        println!("cargo:warning=Building without voice commands (requires macOS SDK 26)");
+    if major < 14 {
+        println!("cargo:warning=Building without voice commands (requires macOS SDK 14)");
         return;
     }
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
@@ -37,8 +40,12 @@ fn build_voice() {
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let compiler = PathBuf::from(xcrun(&["-f", "swiftc"]));
-    let result = Command::new("xcrun")
-        .arg("swiftc")
+    let mut swift = Command::new("xcrun");
+    swift.arg("swiftc");
+    if major >= 26 {
+        swift.args(["-D", "KITCHEN_DICTATION"]);
+    }
+    let result = swift
         .args(["-parse-as-library", "-emit-library", "-static", "-O"])
         .args(["-target", &format!("{arch}-apple-macosx12.0")])
         .arg("-module-cache-path")
